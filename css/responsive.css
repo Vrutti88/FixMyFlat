@@ -1,0 +1,257 @@
+/**
+ * FixMyFlat - Responsive Layout & Breakpoints
+ * Mobile-first media queries for phone, tablet, laptop, and desktop displays
+ */
+
+/* Mobile Base & Phones (<768px) */
+@media (max-width: 767px) {
+  /* Hide Desktop Sidebar */
+  .desktop-sidebar {
+    display: none !important;
+  }
+
+  /* Show Mobile Top Bar & Bottom Navigation */
+  .mobile-top-bar {
+    display: block !important;
+  }
+
+  .mobile-bottom-nav {
+    display: flex !important;
+  }
+
+  .main-content-scrollable {
+    padding: 18px 16px 88px 16px; /* extra bottom padding for bottom nav */
+  }
+
+  .desktop-only {
+    display: none !important;
+  }
+
+  .mobile-only {
+    display: block !important;
+  }
+
+  /* Typography on phones */
+  .resident-title {
+    font-size: 1.45rem;
+  }
+
+  .screen-title {
+    font-size: 1.25rem;
+  }
+
+  /* Report an Issue CTA adjustments */
+  .report-cta-card {
+    padding: 18px 16px;
+    margin-top: 18px;
+  }
+
+  .cta-content {
+    gap: 14px;
+  }
+
+  .cta-icon-wrapper {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cta-heading {
+    font-size: 1.0625rem;
+  }
+
+  /* Category Selection Grid - Clean 2-column touch cards */
+  .category-selection-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .category-card {
+    padding: 16px 12px;
+    align-items: center;
+    text-align: center;
+    min-height: 90px;
+  }
+
+  .category-card-icon {
+    width: 36px;
+    height: 36px;
+    margin: 0 auto 8px;
+  }
+
+  .category-card-title {
+    font-size: 0.9375rem;
+  }
+
+  .category-card-desc {
+    display: none; /* keep clean on tiny screens */
+  }
+
+  /* Priority Selector */
+  .priority-selector {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .mobile-nav-btn {
+    min-width: 48px;
+    min-height: 48px;
+    justify-content: center;
+  }
+
+  .btn {
+    min-height: 44px;
+  }
+
+  /* Facility Manager Metrics - 2x2 grid on mobile */
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .metric-card {
+    padding: 14px;
+  }
+
+  .metric-value {
+    font-size: 1.45rem;
+  }
+
+  /* Tech Duty Grid */
+  .tech-duty-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Filter toolbar on mobile */
+  .filter-dropdowns-row {
+    grid-template-columns: 1fr;
+  }
+
+  /* Charts and SLA Grids */
+  .charts-two-col {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .sla-comparison-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .cm-performance-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .cm-category-stats {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .cm-report-cta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  /* SLA Info Strip on Home */
+  .sla-info-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .sla-divider {
+    display: none;
+  }
+
+  /* Modal responsive sizing */
+  .modal-dialog {
+    max-width: 95vw;
+    margin: 10px;
+  }
+
+  .modal-header {
+    padding: 14px 18px;
+  }
+
+  .modal-body {
+    padding: 16px 18px;
+  }
+
+  .modal-footer {
+    padding: 12px 18px;
+  }
+
+  /* Login Card full width */
+  .login-card {
+    padding: 24px 20px;
+  }
+
+  /* Toast notification on mobile: top centered */
+  .toast-container {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+  }
+
+  .toast-item {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Tablet Screens (768px - 1024px) */
+@media (min-width: 768px) and (max-width: 1024px) {
+  .desktop-sidebar {
+    width: 210px;
+  }
+
+  .sidebar-brand-box {
+    padding: 20px 14px;
+  }
+
+  .main-content-scrollable {
+    padding: 24px 24px;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .charts-two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .mobile-only {
+    display: none !important;
+  }
+}
+
+/* Desktop Screens (>1024px) */
+@media (min-width: 1025px) {
+  .mobile-only {
+    display: none !important;
+  }
+}
+
+/* Print Styles for Board Report */
+@media print {
+  .desktop-sidebar,
+  .mobile-top-bar,
+  .mobile-bottom-nav,
+  .details-top-bar button,
+  .toast-container {
+    display: none !important;
+  }
+
+  body {
+    background-color: #FFFFFF;
+    color: #000000;
+  }
+
+  .board-report-document {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+}
