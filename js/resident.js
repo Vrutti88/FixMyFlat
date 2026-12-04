@@ -1,51 +1,78 @@
 /**
  * FixMyFlat - Resident Experience
- * Home, Raise Request Multi-Step Wizard, Request Tracking, My Requests, Rating, Profile
+ * Dashboard, Maintenance Request Form, Request Tracking, My Requests, Rating, Profile
  */
 
 const ResidentModule = {
-  // Wizard state for Raise Request
-  wizardData: {
-    category: "Plumbing",
-    title: "",
-    description: "",
-    priority: "Normal",
-    photoUrl: null,
-    photoName: null,
-    currentStep: 1
+  getGreeting() {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 17) return "Good afternoon";
+    return "Good evening";
   },
 
   renderHome(container) {
     const user = FixMyFlatState.currentUser;
     const allRequests = FixMyFlatState.getRequests();
-    
-    // Filter resident's active requests vs recent closed
-    const residentRequests = allRequests.filter(r => r.flat === user.flat || r.residentName === user.name);
-    const activeRequests = residentRequests.filter(r => r.status !== "Closed");
-    const closedRequests = residentRequests.filter(r => r.status === "Closed");
+
+    const residentRequests = allRequests.filter(
+      (r) => r.flat === user.flat || r.residentName === user.name
+    );
+
+    const totalCount = residentRequests.length;
+    const pendingCount = residentRequests.filter((r) =>
+      ["Created", "Assigned", "Accepted"].includes(r.status)
+    ).length;
+    const inProgressCount = residentRequests.filter((r) =>
+      ["In Progress", "Escalated"].includes(r.status)
+    ).length;
+    const completedCount = residentRequests.filter((r) =>
+      ["Completed", "Closed"].includes(r.status)
+    ).length;
+
+    const activeRequests = residentRequests.filter((r) => r.status !== "Closed");
+    const closedRequests = residentRequests.filter((r) => r.status === "Closed");
+    const recentNotifs = FixMyFlatState.notifications.slice(0, 4);
 
     container.innerHTML = `
-      <section class="resident-home-section animate-fade-in">
-        <!-- Calm friendly greeting -->
-        <header class="resident-header">
-          <div class="greeting-badge">Flat ${user.flat} · ${user.tower}</div>
-          <h1 class="resident-title">Good morning, ${user.name.split(" ")[0]} 👋</h1>
-          <p class="resident-subtitle">How can we help you today?</p>
+      <section class="resident-home-section animate-fade-in" data-testid="resident-dashboard">
+        <!-- Personalized Welcome Header -->
+        <header class="dashboard-header-row">
+          <div>
+            <div class="greeting-badge">Flat ${escapeHtml(user.flat)} · ${escapeHtml(user.tower)}</div>
+            <h1 class="resident-title">${this.getGreeting()}, ${escapeHtml(user.name.split(" ")[0])}</h1>
+            <p class="resident-subtitle">Manage your apartment maintenance requests and track service updates.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-open-raise-request" data-testid="new-request-btn">
+            ${ICONS.plus}
+            <span>New Maintenance Request</span>
+          </button>
         </header>
 
-        <!-- Primary Action Banner: Report an issue -->
-        <div class="report-cta-card" id="btn-open-raise-request" role="button" tabindex="0" aria-label="Report an issue">
-          <div class="cta-content">
-            <div class="cta-icon-wrapper">
-              ${ICONS.plus}
-            </div>
-            <div class="cta-text">
-              <h2 class="cta-heading">+ Report an issue</h2>
-              <p class="cta-desc">Something needs fixing? Tap here to submit a request in 30 seconds.</p>
-            </div>
+        <!-- Resident KPI Summary Cards -->
+        <div class="metrics-grid mt-4" data-testid="resident-stats-grid">
+          <div class="metric-card">
+            <span class="metric-value" id="stat-resident-total" data-testid="resident-stat-total">${totalCount}</span>
+            <span class="metric-label">Total Requests</span>
+            <span class="metric-sub text-muted">Logged for Flat ${escapeHtml(user.flat)}</span>
           </div>
-          <div class="cta-arrow">
-            ${ICONS.chevronRight}
+
+          <div class="metric-card">
+            <span class="metric-value text-navy" id="stat-resident-pending" data-testid="resident-stat-pending">${pendingCount}</span>
+            <span class="metric-label">Pending</span>
+            <span class="metric-sub text-muted">Awaiting start or dispatch</span>
+          </div>
+
+          <div class="metric-card">
+            <span class="metric-value text-accent" id="stat-resident-inprogress" data-testid="resident-stat-inprogress">${inProgressCount}</span>
+            <span class="metric-label">In Progress</span>
+            <span class="metric-sub text-muted">Active technician work</span>
+          </div>
+
+          <div class="metric-card">
+            <span class="metric-value text-success" id="stat-resident-completed" data-testid="resident-stat-completed">${completedCount}</span>
+            <span class="metric-label">Completed</span>
+            <span class="metric-sub text-muted">Resolved &amp; closed</span>
           </div>
         </div>
 
@@ -53,59 +80,98 @@ const ResidentModule = {
         <div class="sla-info-strip">
           <div class="sla-item">
             <span class="sla-dot normal"></span>
-            <span>Normal complaints: <strong>Within 2 days</strong></span>
+            <span>Standard SLA: <strong>Within 2 days (48 hrs)</strong></span>
           </div>
           <div class="sla-divider"></div>
           <div class="sla-item">
             <span class="sla-dot emergency"></span>
-            <span>Emergency requests: <strong>Within 4 hours</strong></span>
+            <span>Emergency SLA: <strong>Within 4 hours</strong></span>
           </div>
         </div>
 
         <!-- Active Requests Section -->
         <section class="home-requests-group">
           <div class="section-title-row">
-            <h2 class="section-heading">Your active requests</h2>
-            <span class="count-pill">${activeRequests.length}</span>
+            <div class="section-title-left">
+              <h2 class="section-heading">Active Maintenance Requests</h2>
+              <span class="count-pill">${activeRequests.length}</span>
+            </div>
+            <button type="button" class="btn-link" id="btn-see-all-requests" data-testid="view-all-requests-btn">View all requests</button>
           </div>
 
-          <div class="requests-list" id="resident-active-list">
-            ${activeRequests.length > 0 
-              ? activeRequests.map(r => renderRequestCard(r)).join("")
-              : `
-                <div class="empty-state-card">
+          <div class="requests-list" id="resident-active-list" data-testid="resident-active-list">
+            ${
+              activeRequests.length > 0
+                ? activeRequests.map((r) => renderRequestCard(r)).join("")
+                : `
+                <div class="empty-state-card" data-testid="resident-empty-active">
                   <div class="empty-icon">${ICONS.check}</div>
-                  <h3 class="empty-title">No active requests</h3>
-                  <p class="empty-text">Looks like everything is running smoothly in flat ${user.flat}.</p>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-empty-raise">Report an issue</button>
+                  <h3 class="empty-title">No active maintenance requests</h3>
+                  <p class="empty-text">Everything is up to date in Flat ${escapeHtml(user.flat)}. Need something fixed?</p>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-empty-raise">Create Request</button>
                 </div>
               `
             }
           </div>
         </section>
 
-        <!-- Recent Requests Section -->
-        ${closedRequests.length > 0 ? `
-          <section class="home-requests-group mt-6">
+        <!-- Recent Maintenance Activity & Closed Requests -->
+        <div class="resident-two-col mt-6">
+          <section class="activity-panel">
             <div class="section-title-row">
-              <h2 class="section-heading">Recent completed & closed</h2>
-              <button type="button" class="btn-link" id="btn-see-all-requests">View all</button>
+              <h2 class="section-heading">Recent Maintenance Activity</h2>
+              <button type="button" class="btn-link" id="btn-view-all-notifs">All alerts</button>
             </div>
-            <div class="requests-list">
-              ${closedRequests.slice(0, 2).map(r => renderRequestCard(r)).join("")}
+            <div class="notifs-list" id="resident-recent-activity" data-testid="resident-recent-activity">
+              ${
+                recentNotifs.length > 0
+                  ? recentNotifs
+                      .map(
+                        (n) => `
+                  <div class="notification-item ${n.read ? "read" : "unread"}" data-request-id="${escapeHtml(n.requestId || "")}">
+                    <div class="notif-dot-wrap"><span class="notif-dot ${escapeHtml(n.type)}"></span></div>
+                    <div class="notif-content">
+                      <div class="notif-header">
+                        <strong class="notif-title">${escapeHtml(n.title)}</strong>
+                        <span class="notif-time">${escapeHtml(n.time)}</span>
+                      </div>
+                      <p class="notif-body">${escapeHtml(n.message)}</p>
+                    </div>
+                  </div>
+                `
+                      )
+                      .join("")
+                  : `<div class="empty-state-card"><p class="empty-text">No recent maintenance activity recorded.</p></div>`
+              }
             </div>
           </section>
-        ` : ''}
+
+          <section class="closed-panel">
+            <div class="section-title-row">
+              <h2 class="section-heading">Recently Closed</h2>
+              <span class="count-pill">${closedRequests.length}</span>
+            </div>
+            <div class="requests-list">
+              ${
+                closedRequests.length > 0
+                  ? closedRequests.slice(0, 3).map((r) => renderRequestCard(r)).join("")
+                  : `
+                  <div class="empty-state-card">
+                    <div class="empty-icon">${ICONS.requests}</div>
+                    <h3 class="empty-title">No closed requests yet</h3>
+                    <p class="empty-text">Completed and verified requests will appear here.</p>
+                  </div>
+                `
+              }
+            </div>
+          </section>
+        </div>
       </section>
     `;
 
-    // Attach event listeners
     const ctaBtn = container.querySelector("#btn-open-raise-request");
     if (ctaBtn) {
       ctaBtn.addEventListener("click", () => AppNavigation.navigateTo("resident-raise"));
-      ctaBtn.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") AppNavigation.navigateTo("resident-raise");
-      });
     }
 
     const emptyRaiseBtn = container.querySelector("#btn-empty-raise");
@@ -118,450 +184,398 @@ const ResidentModule = {
       seeAllBtn.addEventListener("click", () => AppNavigation.navigateTo("resident-requests"));
     }
 
-    // Attach card click handlers
-    container.querySelectorAll(".request-card").forEach(card => {
+    const allNotifsBtn = container.querySelector("#btn-view-all-notifs");
+    if (allNotifsBtn) {
+      allNotifsBtn.addEventListener("click", () => AppNavigation.navigateTo("resident-notifs"));
+    }
+
+    container.querySelectorAll(".request-card").forEach((card) => {
       card.addEventListener("click", () => {
         const reqId = card.getAttribute("data-request-id");
         AppNavigation.navigateTo("resident-details", { requestId: reqId });
       });
       card.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
           const reqId = card.getAttribute("data-request-id");
           AppNavigation.navigateTo("resident-details", { requestId: reqId });
         }
       });
     });
+
+    container.querySelectorAll("#resident-recent-activity .notification-item[data-request-id]").forEach((item) => {
+      const reqId = item.getAttribute("data-request-id");
+      if (reqId) {
+        item.addEventListener("click", () => {
+          AppNavigation.navigateTo("resident-details", { requestId: reqId });
+        });
+      }
+    });
   },
 
   /**
-   * 3-Step Raise Request Wizard
+   * Unified, Accessible Maintenance Request Form
    */
   renderRaiseRequest(container) {
-    this.wizardData = {
-      category: "Plumbing",
-      title: "",
-      description: "",
-      priority: "Normal",
-      photoUrl: null,
-      photoName: null,
-      currentStep: 1
-    };
+    const user = FixMyFlatState.currentUser;
+    let photoUrl = null;
+    let photoName = null;
 
-    this.renderWizardStep(container);
-  },
-
-  renderWizardStep(container) {
-    const step = this.wizardData.currentStep;
+    const categories = [
+      { id: "Plumbing", name: "Plumbing", desc: "Taps, leakages, geysers, flush", icon: ICONS.droplet },
+      { id: "Electrical", name: "Electrical", desc: "Switches, MCB tripping, fan, lights", icon: ICONS.zap },
+      { id: "Lifts", name: "Lifts", desc: "Lift door, elevator car, intercom", icon: ICONS.elevator },
+      { id: "Housekeeping", name: "Housekeeping", desc: "Corridor cleaning, chute, pest control", icon: ICONS.sparkle }
+    ];
 
     container.innerHTML = `
-      <section class="wizard-container animate-fade-in">
-        <!-- Back Navigation & Step Indicator -->
-        <div class="wizard-nav-bar">
-          <button type="button" class="btn-icon" id="btn-wizard-back" aria-label="Go back">
+      <section class="form-page-container animate-fade-in" data-testid="raise-request-page">
+        <div class="details-top-bar">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-form-back">
             ${ICONS.arrowLeft}
+            <span>Back to Dashboard</span>
           </button>
-          <div class="wizard-steps-indicator">
-            <span class="step-dot ${step >= 1 ? 'active' : ''}"></span>
-            <span class="step-connector ${step >= 2 ? 'active' : ''}"></span>
-            <span class="step-dot ${step >= 2 ? 'active' : ''}"></span>
-            <span class="step-connector ${step >= 3 ? 'active' : ''}"></span>
-            <span class="step-dot ${step >= 3 ? 'active' : ''}"></span>
-          </div>
-          <span class="step-number-text">Step ${step} of 3</span>
+          <span class="step-badge">Maintenance Request</span>
         </div>
 
-        <div id="wizard-step-content" class="wizard-step-body">
-          ${this.getWizardStepHtml(step)}
+        <div class="form-card">
+          <header class="form-card-header">
+            <h1 class="screen-title">Submit Maintenance Request</h1>
+            <p class="screen-subtitle">Provide accurate details so the facility team can dispatch the right specialist.</p>
+          </header>
+
+          <form id="maintenance-request-form" data-testid="maintenance-request-form" class="mt-4" novalidate>
+            <!-- Category Quick Selection + Accessible Select -->
+            <div class="form-group">
+              <label for="req-category" class="form-label">Maintenance Category <span class="text-danger" aria-hidden="true">*</span></label>
+              <div class="category-selection-grid mb-3" role="group" aria-label="Category quick select">
+                ${categories
+                  .map(
+                    (cat) => `
+                  <button type="button" class="category-card" data-cat-id="${cat.id}" data-testid="category-card-${cat.id.toLowerCase()}">
+                    <div class="category-card-icon">${cat.icon}</div>
+                    <div class="category-card-info">
+                      <span class="category-card-title">${cat.name}</span>
+                      <span class="category-card-desc">${cat.desc}</span>
+                    </div>
+                    <div class="category-check">${ICONS.check}</div>
+                  </button>
+                `
+                  )
+                  .join("")}
+              </div>
+
+              <select id="req-category" data-testid="req-category-select" class="filter-select" aria-required="true" aria-describedby="req-category-error" required>
+                <option value="">-- Select a Category --</option>
+                ${categories.map((cat) => `<option value="${cat.id}">${cat.name}</option>`).join("")}
+              </select>
+              <div id="req-category-error" data-testid="req-category-error" class="form-error-msg hidden" role="alert"></div>
+            </div>
+
+            <!-- Two-column Row: Issue Title + Apartment Location -->
+            <div class="form-grid-two">
+              <div class="form-group">
+                <label for="req-title" class="form-label">Issue Title <span class="text-danger" aria-hidden="true">*</span></label>
+                <input
+                  type="text"
+                  id="req-title"
+                  data-testid="req-title-input"
+                  class="form-input"
+                  placeholder="e.g., Kitchen sink tap leaking"
+                  required
+                  aria-required="true"
+                  aria-describedby="req-title-error"
+                />
+                <div id="req-title-error" data-testid="req-title-error" class="form-error-msg hidden" role="alert"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="req-location" class="form-label">Apartment / Location <span class="text-danger" aria-hidden="true">*</span></label>
+                <input
+                  type="text"
+                  id="req-location"
+                  data-testid="req-location-input"
+                  class="form-input"
+                  value="${escapeHtml(user.flat)}"
+                  placeholder="e.g., A-1204"
+                  required
+                  aria-required="true"
+                  aria-describedby="req-location-error"
+                />
+                <div id="req-location-error" data-testid="req-location-error" class="form-error-msg hidden" role="alert"></div>
+              </div>
+            </div>
+
+            <!-- Detailed Description -->
+            <div class="form-group">
+              <label for="req-desc" class="form-label">Detailed Description <span class="text-danger" aria-hidden="true">*</span></label>
+              <textarea
+                id="req-desc"
+                data-testid="req-desc-input"
+                class="form-textarea"
+                rows="4"
+                placeholder="Describe the issue, exact location inside the apartment, and any helpful access instructions..."
+                required
+                aria-required="true"
+                aria-describedby="req-desc-error"
+              ></textarea>
+              <div id="req-desc-error" data-testid="req-desc-error" class="form-error-msg hidden" role="alert"></div>
+            </div>
+
+            <!-- Priority Selection -->
+            <div class="form-group">
+              <label class="form-label">Priority Level</label>
+              <div class="priority-selector">
+                <label class="priority-option selected" data-testid="priority-normal">
+                  <input type="radio" name="priority" value="Normal" checked />
+                  <div class="priority-option-content">
+                    <div class="priority-header-row">
+                      <span class="priority-radio-dot"></span>
+                      <strong class="priority-label">Normal Priority</strong>
+                    </div>
+                    <span class="priority-sla">Standard resolution target: Within 2 days (48 hours)</span>
+                  </div>
+                </label>
+
+                <label class="priority-option priority-emergency-option" data-testid="priority-emergency">
+                  <input type="radio" name="priority" value="Emergency" />
+                  <div class="priority-option-content">
+                    <div class="priority-header-row">
+                      <span class="priority-radio-dot"></span>
+                      <strong class="priority-label">Emergency</strong>
+                    </div>
+                    <span class="priority-sla">4-hour critical SLA (Water burst, electrical hazard, lift fault)</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Optional Photo Attachment -->
+            <div class="form-group">
+              <label class="form-label">Photo Attachment (Optional)</label>
+              <div class="photo-upload-zone" id="photo-dropzone">
+                <div class="upload-placeholder" id="upload-placeholder-view">
+                  <div class="upload-icon">${ICONS.camera}</div>
+                  <p class="upload-text"><strong>Click to attach a photo</strong> of the issue</p>
+                  <span class="upload-subtext">JPEG, PNG up to 5MB</span>
+                  <input type="file" id="file-photo-input" accept="image/*" class="file-hidden-input" />
+                </div>
+                <div class="photo-preview-box hidden" id="photo-preview-view">
+                  <img id="photo-preview-img" src="" alt="Issue photo preview" class="preview-thumbnail" />
+                  <div class="preview-info">
+                    <span class="preview-filename" id="photo-preview-name">attachment.jpg</span>
+                    <button type="button" class="btn-link text-danger" id="btn-remove-photo">Remove photo</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Form Actions -->
+            <div class="form-actions-bar">
+              <button type="button" class="btn btn-secondary" id="btn-cancel-request" data-testid="cancel-request-btn">
+                Cancel
+              </button>
+              <button type="submit" class="btn btn-primary btn-lg" id="btn-submit-request" data-testid="submit-request-btn">
+                Submit Request
+              </button>
+            </div>
+          </form>
         </div>
       </section>
     `;
 
-    this.attachWizardEvents(container, step);
-  },
+    const formEl = container.querySelector("#maintenance-request-form");
+    const categorySelect = container.querySelector("#req-category");
+    const categoryCards = container.querySelectorAll(".category-card");
+    const categoryError = container.querySelector("#req-category-error");
+    const titleInput = container.querySelector("#req-title");
+    const titleError = container.querySelector("#req-title-error");
+    const locationInput = container.querySelector("#req-location");
+    const locationError = container.querySelector("#req-location-error");
+    const descInput = container.querySelector("#req-desc");
+    const descError = container.querySelector("#req-desc-error");
 
-  getWizardStepHtml(step) {
-    const data = this.wizardData;
+    const syncCategoryCards = (catVal) => {
+      categoryCards.forEach((c) => {
+        c.classList.toggle("selected", c.getAttribute("data-cat-id") === catVal);
+      });
+      if (catVal) {
+        categorySelect.classList.remove("is-invalid");
+        categorySelect.removeAttribute("aria-invalid");
+        if (categoryError) categoryError.classList.add("hidden");
+      }
+    };
 
-    if (step === 1) {
-      const categories = [
-        { id: "Plumbing", name: "Plumbing", desc: "Taps, leakages, geysers, flush", icon: ICONS.droplet },
-        { id: "Electrical", name: "Electrical", desc: "Switches, MCB tripping, fan, lights", icon: ICONS.zap },
-        { id: "Lifts", name: "Lifts", desc: "Lift door, elevator car, floor indicator", icon: ICONS.elevator },
-        { id: "Housekeeping", name: "Housekeeping", desc: "Corridor cleaning, chute, pest control", icon: ICONS.sparkle }
-      ];
+    categoryCards.forEach((card) => {
+      card.addEventListener("click", () => {
+        const val = card.getAttribute("data-cat-id");
+        categorySelect.value = val;
+        syncCategoryCards(val);
+      });
+    });
 
-      return `
-        <div class="step-intro">
-          <span class="step-badge">Category</span>
-          <h2 class="step-title">What needs attention?</h2>
-          <p class="step-subtitle">Select the maintenance category for your request.</p>
-        </div>
+    categorySelect.addEventListener("change", () => {
+      syncCategoryCards(categorySelect.value);
+    });
 
-        <div class="category-selection-grid">
-          ${categories.map(cat => `
-            <div class="category-card ${data.category === cat.id ? 'selected' : ''}" data-cat-id="${cat.id}" tabindex="0" role="button">
-              <div class="category-card-icon">${cat.icon}</div>
-              <div class="category-card-info">
-                <h3 class="category-card-title">${cat.name}</h3>
-                <p class="category-card-desc">${cat.desc}</p>
-              </div>
-              <div class="category-check">${ICONS.check}</div>
-            </div>
-          `).join("")}
-        </div>
+    const clearFieldError = (input, errorEl) => {
+      if (!input) return;
+      input.addEventListener("input", () => {
+        input.classList.remove("is-invalid");
+        input.removeAttribute("aria-invalid");
+        if (errorEl) errorEl.classList.add("hidden");
+      });
+    };
 
-        <div class="wizard-bottom-actions">
-          <button type="button" class="btn btn-primary btn-block" id="btn-step-next">Continue to details</button>
-        </div>
-      `;
+    clearFieldError(titleInput, titleError);
+    clearFieldError(locationInput, locationError);
+    clearFieldError(descInput, descError);
+
+    container.querySelectorAll("input[name='priority']").forEach((input) => {
+      input.addEventListener("change", () => {
+        container.querySelectorAll(".priority-option").forEach((po) => po.classList.remove("selected"));
+        input.closest(".priority-option").classList.add("selected");
+      });
+    });
+
+    // Photo handling
+    const dropzone = container.querySelector("#photo-dropzone");
+    const fileInput = container.querySelector("#file-photo-input");
+    const placeholderView = container.querySelector("#upload-placeholder-view");
+    const previewView = container.querySelector("#photo-preview-view");
+    const previewImg = container.querySelector("#photo-preview-img");
+    const previewName = container.querySelector("#photo-preview-name");
+    const removePhotoBtn = container.querySelector("#btn-remove-photo");
+
+    if (dropzone && fileInput) {
+      dropzone.addEventListener("click", (e) => {
+        if (!e.target.closest("#btn-remove-photo")) {
+          fileInput.click();
+        }
+      });
+
+      fileInput.addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          photoUrl = ev.target.result;
+          photoName = file.name;
+          if (previewImg) previewImg.src = photoUrl;
+          if (previewName) previewName.textContent = photoName;
+          if (placeholderView) placeholderView.classList.add("hidden");
+          if (previewView) previewView.classList.remove("hidden");
+          dropzone.classList.add("has-photo");
+        };
+        reader.readAsDataURL(file);
+      });
     }
 
-    if (step === 2) {
-      return `
-        <div class="step-intro">
-          <span class="step-badge">Details</span>
-          <h2 class="step-title">Tell us more</h2>
-          <p class="step-subtitle">Describe the issue so our technician brings the right tools.</p>
-        </div>
-
-        <form id="step2-form" class="wizard-form" onsubmit="return false;" novalidate>
-          <!-- Short Title / Issue Summary -->
-          <div class="form-group">
-            <label for="req-title" class="form-label">Brief issue summary <span class="text-danger" aria-hidden="true">*</span></label>
-            <input type="text" id="req-title" class="form-input" placeholder="e.g., Kitchen mixer tap leaking" value="${data.title}" required aria-required="true" aria-describedby="req-title-error" />
-            <div id="req-title-error" class="form-error-msg hidden" role="alert"></div>
-          </div>
-
-          <!-- Description -->
-          <div class="form-group">
-            <label for="req-desc" class="form-label">Detailed description <span class="text-danger" aria-hidden="true">*</span></label>
-            <textarea id="req-desc" class="form-textarea" rows="3" placeholder="Tell us where it is located and what is happening..." required aria-required="true" aria-describedby="req-desc-error">${data.description}</textarea>
-            <div id="req-desc-error" class="form-error-msg hidden" role="alert"></div>
-          </div>
-
-          <!-- Priority Toggle -->
-          <div class="form-group">
-            <label class="form-label">Priority level</label>
-            <div class="priority-selector">
-              <label class="priority-option ${data.priority === 'Normal' ? 'selected' : ''}">
-                <input type="radio" name="priority" value="Normal" ${data.priority === 'Normal' ? 'checked' : ''} />
-                <div class="priority-option-content">
-                  <div class="priority-header-row">
-                    <span class="priority-radio-dot"></span>
-                    <strong class="priority-label">Normal</strong>
-                  </div>
-                  <span class="priority-sla">Target resolution within 2 days</span>
-                </div>
-              </label>
-
-              <label class="priority-option priority-emergency-option ${data.priority === 'Emergency' ? 'selected' : ''}">
-                <input type="radio" name="priority" value="Emergency" ${data.priority === 'Emergency' ? 'checked' : ''} />
-                <div class="priority-option-content">
-                  <div class="priority-header-row">
-                    <span class="priority-radio-dot"></span>
-                    <strong class="priority-label">🚨 Emergency</strong>
-                  </div>
-                  <span class="priority-sla">4 hours target (Flooding, fire hazard, power cut)</span>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          <!-- Photo Attachment -->
-          <div class="form-group">
-            <label class="form-label">Photo attachment (Optional)</label>
-            <div class="photo-upload-zone ${data.photoUrl ? 'has-photo' : ''}" id="photo-dropzone">
-              ${data.photoUrl ? `
-                <div class="photo-preview-box">
-                  <img src="${data.photoUrl}" alt="Issue photo" class="preview-thumbnail" />
-                  <div class="preview-info">
-                    <span class="preview-filename">${data.photoName || 'attachment.jpg'}</span>
-                    <button type="button" class="btn-link text-danger" id="btn-remove-photo">Remove photo</button>
-                  </div>
-                </div>
-              ` : `
-                <div class="upload-placeholder">
-                  <div class="upload-icon">${ICONS.camera}</div>
-                  <p class="upload-text"><strong>Click to upload</strong> or drag & drop a photo</p>
-                  <span class="upload-subtext">JPEG, PNG up to 5MB</span>
-                  <input type="file" id="file-photo-input" accept="image/*" class="file-hidden-input" />
-                </div>
-              `}
-            </div>
-          </div>
-
-          <div class="wizard-actions-split mt-6">
-            <button type="button" class="btn btn-secondary" id="btn-step2-prev">← Back</button>
-            <button type="button" class="btn btn-primary" id="btn-step-next">Review request →</button>
-          </div>
-        </form>
-      `;
+    if (removePhotoBtn) {
+      removePhotoBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        photoUrl = null;
+        photoName = null;
+        if (fileInput) fileInput.value = "";
+        if (placeholderView) placeholderView.classList.remove("hidden");
+        if (previewView) previewView.classList.add("hidden");
+        if (dropzone) dropzone.classList.remove("has-photo");
+      });
     }
 
-    if (step === 3) {
-      return `
-        <div class="step-intro">
-          <span class="step-badge">Review</span>
-          <h2 class="step-title">Review your request</h2>
-          <p class="step-subtitle">Please verify the details before sending to the facilities team.</p>
-        </div>
+    // Cancel and Back buttons
+    const goBack = () => AppNavigation.navigateTo("resident-home");
+    const backBtn = container.querySelector("#btn-form-back");
+    const cancelBtn = container.querySelector("#btn-cancel-request");
+    if (backBtn) backBtn.addEventListener("click", goBack);
+    if (cancelBtn) cancelBtn.addEventListener("click", goBack);
 
-        <div class="review-card">
-          <div class="review-row">
-            <span class="review-label">Category</span>
-            <div class="review-value">
-              <span class="cat-pill">${getCategoryIcon(data.category)} ${data.category}</span>
-            </div>
-          </div>
+    // Form submit with thorough inline validation
+    if (formEl) {
+      formEl.addEventListener("submit", (e) => {
+        e.preventDefault();
+        let isValid = true;
+        let firstInvalidEl = null;
 
-          <div class="review-row">
-            <span class="review-label">Issue Summary</span>
-            <div class="review-value"><strong>${data.title || 'Maintenance request'}</strong></div>
-          </div>
+        const categoryVal = categorySelect ? categorySelect.value.trim() : "";
+        const titleVal = titleInput ? titleInput.value.trim() : "";
+        const locationVal = locationInput ? locationInput.value.trim() : "";
+        const descVal = descInput ? descInput.value.trim() : "";
+        const priorityRadio = container.querySelector("input[name='priority']:checked");
+        const priorityVal = priorityRadio ? priorityRadio.value : "Normal";
 
-          <div class="review-row">
-            <span class="review-label">Description</span>
-            <div class="review-value text-secondary">${data.description || 'No description provided'}</div>
-          </div>
+        if (!categoryVal) {
+          categorySelect.classList.add("is-invalid");
+          categorySelect.setAttribute("aria-invalid", "true");
+          if (categoryError) {
+            categoryError.textContent = "Please select a maintenance category.";
+            categoryError.classList.remove("hidden");
+          }
+          if (!firstInvalidEl) firstInvalidEl = categorySelect;
+          isValid = false;
+        }
 
-          <div class="review-row">
-            <span class="review-label">Priority & Target</span>
-            <div class="review-value">
-              ${data.priority === 'Emergency' 
-                ? `<span class="badge-escalated"><span class="status-dot dot-escalated"></span> Emergency (4 Hours Target)</span>`
-                : `<span class="badge-created"><span class="status-dot dot-created"></span> Normal (Within 2 Days)</span>`
-              }
-            </div>
-          </div>
+        if (!titleVal) {
+          titleInput.classList.add("is-invalid");
+          titleInput.setAttribute("aria-invalid", "true");
+          if (titleError) {
+            titleError.textContent = "Please enter an issue title (e.g., Kitchen tap leaking).";
+            titleError.classList.remove("hidden");
+          }
+          if (!firstInvalidEl) firstInvalidEl = titleInput;
+          isValid = false;
+        }
 
-          <div class="review-row">
-            <span class="review-label">Flat Location</span>
-            <div class="review-value">${FixMyFlatState.currentUser.flat} (${FixMyFlatState.currentUser.tower})</div>
-          </div>
+        if (!locationVal) {
+          locationInput.classList.add("is-invalid");
+          locationInput.setAttribute("aria-invalid", "true");
+          if (locationError) {
+            locationError.textContent = "Please enter your apartment number or location.";
+            locationError.classList.remove("hidden");
+          }
+          if (!firstInvalidEl) firstInvalidEl = locationInput;
+          isValid = false;
+        }
 
-          ${data.photoUrl ? `
-            <div class="review-row">
-              <span class="review-label">Attachment</span>
-              <div class="review-value">
-                <img src="${data.photoUrl}" alt="Attachment preview" class="review-photo-thumb" />
-              </div>
-            </div>
-          ` : ''}
-        </div>
+        if (!descVal) {
+          descInput.classList.add("is-invalid");
+          descInput.setAttribute("aria-invalid", "true");
+          if (descError) {
+            descError.textContent = "Please provide a detailed description of the issue.";
+            descError.classList.remove("hidden");
+          }
+          if (!firstInvalidEl) firstInvalidEl = descInput;
+          isValid = false;
+        }
 
-        <div class="wizard-actions-split mt-6">
-          <button type="button" class="btn btn-secondary" id="btn-step3-prev">← Edit Details</button>
-          <button type="button" class="btn btn-primary btn-lg" id="btn-submit-request">
-            <span class="btn-text">Submit Request</span>
-          </button>
-        </div>
-      `;
-    }
+        if (!isValid) {
+          if (firstInvalidEl) firstInvalidEl.focus();
+          showToast("Please complete all required fields before submitting.", "warning");
+          return;
+        }
 
-    return '';
-  },
+        const createdReq = FixMyFlatState.createRequest({
+          title: titleVal,
+          category: categoryVal,
+          description: descVal,
+          priority: priorityVal,
+          flat: locationVal,
+          tower: user.tower || "Tower A",
+          photoUrl,
+          photoName
+        });
 
-  attachWizardEvents(container, step) {
-    const backBtn = container.querySelector("#btn-wizard-back");
-    if (backBtn) {
-      backBtn.addEventListener("click", () => {
-        if (step > 1) {
-          this.wizardData.currentStep--;
-          this.renderWizardStep(container);
-        } else {
-          AppNavigation.navigateTo("resident-home");
+        if (createdReq) {
+          showToast(`Request #${createdReq.id} submitted successfully`, "success");
+          this.renderSuccessCard(container, createdReq);
         }
       });
     }
-
-    if (step === 1) {
-      const catCards = container.querySelectorAll(".category-card");
-      catCards.forEach(card => {
-        card.addEventListener("click", () => {
-          catCards.forEach(c => c.classList.remove("selected"));
-          card.classList.add("selected");
-          this.wizardData.category = card.getAttribute("data-cat-id");
-        });
-      });
-
-      const nextBtn = container.querySelector("#btn-step-next");
-      if (nextBtn) {
-        nextBtn.addEventListener("click", () => {
-          this.wizardData.currentStep = 2;
-          this.renderWizardStep(container);
-        });
-      }
-    }
-
-    if (step === 2) {
-      // Step 2 Previous button
-      const step2PrevBtn = container.querySelector("#btn-step2-prev");
-      if (step2PrevBtn) {
-        step2PrevBtn.addEventListener("click", () => {
-          this.wizardData.currentStep = 1;
-          this.renderWizardStep(container);
-        });
-      }
-
-      // Live validation clearing
-      const titleInput = container.querySelector("#req-title");
-      const descInput = container.querySelector("#req-desc");
-      const titleError = container.querySelector("#req-title-error");
-      const descError = container.querySelector("#req-desc-error");
-
-      if (titleInput) {
-        titleInput.addEventListener("input", () => {
-          titleInput.classList.remove("is-invalid");
-          titleInput.removeAttribute("aria-invalid");
-          if (titleError) titleError.classList.add("hidden");
-        });
-      }
-
-      if (descInput) {
-        descInput.addEventListener("input", () => {
-          descInput.classList.remove("is-invalid");
-          descInput.removeAttribute("aria-invalid");
-          if (descError) descError.classList.add("hidden");
-        });
-      }
-
-      // Priority radio changes
-      const priorityInputs = container.querySelectorAll("input[name='priority']");
-      priorityInputs.forEach(input => {
-        input.addEventListener("change", (e) => {
-          this.wizardData.priority = e.target.value;
-          container.querySelectorAll(".priority-option").forEach(po => po.classList.remove("selected"));
-          input.closest(".priority-option").classList.add("selected");
-        });
-      });
-
-      // Photo upload
-      const dropzone = container.querySelector("#photo-dropzone");
-      const fileInput = container.querySelector("#file-photo-input");
-
-      if (dropzone && fileInput) {
-        dropzone.addEventListener("click", (e) => {
-          if (!e.target.closest("#btn-remove-photo")) {
-            fileInput.click();
-          }
-        });
-
-        fileInput.addEventListener("change", (e) => {
-          const file = e.target.files[0];
-          if (file) {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-              this.wizardData.photoUrl = event.target.result;
-              this.wizardData.photoName = file.name;
-              this.renderWizardStep(container);
-            };
-            reader.readAsDataURL(file);
-          }
-        });
-      }
-
-      const removePhotoBtn = container.querySelector("#btn-remove-photo");
-      if (removePhotoBtn) {
-        removePhotoBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          this.wizardData.photoUrl = null;
-          this.wizardData.photoName = null;
-          this.renderWizardStep(container);
-        });
-      }
-
-      // Next button with inline validation
-      const nextBtn = container.querySelector("#btn-step-next");
-      if (nextBtn) {
-        nextBtn.addEventListener("click", () => {
-          let isValid = true;
-
-          if (!titleInput.value.trim()) {
-            titleInput.classList.add("is-invalid");
-            titleInput.setAttribute("aria-invalid", "true");
-            if (titleError) {
-              titleError.textContent = "Please enter an issue summary (e.g., Kitchen tap leaking)";
-              titleError.classList.remove("hidden");
-            }
-            titleInput.focus();
-            isValid = false;
-          }
-
-          if (!descInput.value.trim()) {
-            descInput.classList.add("is-invalid");
-            descInput.setAttribute("aria-invalid", "true");
-            if (descError) {
-              descError.textContent = "Please describe the problem and its location in the flat";
-              descError.classList.remove("hidden");
-            }
-            if (isValid) descInput.focus();
-            isValid = false;
-          }
-
-          if (!isValid) return;
-
-          this.wizardData.title = titleInput.value.trim();
-          this.wizardData.description = descInput.value.trim();
-          this.wizardData.currentStep = 3;
-          this.renderWizardStep(container);
-        });
-      }
-    }
-
-    if (step === 3) {
-      const step3PrevBtn = container.querySelector("#btn-step3-prev");
-      if (step3PrevBtn) {
-        step3PrevBtn.addEventListener("click", () => {
-          this.wizardData.currentStep = 2;
-          this.renderWizardStep(container);
-        });
-      }
-
-      const submitBtn = container.querySelector("#btn-submit-request");
-      if (submitBtn) {
-        submitBtn.addEventListener("click", () => {
-          this.handleFormSubmission(submitBtn, container);
-        });
-      }
-    }
-  },
-
-  handleFormSubmission(btn, container) {
-    // Disable button and animate sequence:
-    // Submitting... -> ✓ Request submitted
-    btn.disabled = true;
-    btn.innerHTML = `
-      <span class="btn-spinner"></span>
-      <span>Submitting request...</span>
-    `;
-
-    setTimeout(() => {
-      // Create request in state
-      const createdReq = FixMyFlatState.createRequest({
-        title: this.wizardData.title,
-        category: this.wizardData.category,
-        description: this.wizardData.description,
-        priority: this.wizardData.priority,
-        photoUrl: this.wizardData.photoUrl,
-        photoName: this.wizardData.photoName
-      });
-
-      btn.classList.add("btn-success");
-      btn.innerHTML = `
-        <span class="check-icon-animated">${ICONS.check}</span>
-        <span>✓ Request submitted</span>
-      `;
-
-      // Show success modal/view
-      setTimeout(() => {
-        this.renderSuccessCard(container, createdReq);
-      }, 700);
-    }, 900);
   },
 
   renderSuccessCard(container, createdReq) {
     container.innerHTML = `
-      <div class="submission-success-card animate-scale-up">
+      <div class="submission-success-card animate-fade-in" data-testid="request-success-card">
         <div class="success-checkmark-circle">
           <svg class="checkmark-svg" viewBox="0 0 52 52">
             <circle class="checkmark-circle" cx="26" cy="26" r="25" fill="none"/>
@@ -569,29 +583,41 @@ const ResidentModule = {
           </svg>
         </div>
 
-        <h2 class="success-title">Request submitted</h2>
-        <div class="success-id-pill">#${createdReq.id}</div>
+        <h2 class="success-title">Maintenance Request Submitted</h2>
+        <div class="success-id-pill" data-testid="created-request-id">#${escapeHtml(createdReq.id)}</div>
         <p class="success-message">
-          Your request has been logged and forwarded to the township maintenance dispatch team.
+          Your request has been logged and routed to the Greenwood Palms facility dispatch desk.
         </p>
 
         <div class="success-details-box">
           <div class="box-row">
-            <span class="box-label">Category:</span>
-            <span class="box-val">${createdReq.category}</span>
+            <span class="box-label">Issue Title</span>
+            <span class="box-val font-semibold">${escapeHtml(createdReq.title)}</span>
           </div>
           <div class="box-row">
-            <span class="box-label">Target resolution:</span>
-            <span class="box-val font-semibold">${createdReq.targetDeadline}</span>
+            <span class="box-label">Category</span>
+            <span class="box-val">${escapeHtml(createdReq.category)}</span>
+          </div>
+          <div class="box-row">
+            <span class="box-label">Location</span>
+            <span class="box-val">${escapeHtml(createdReq.flat)}</span>
+          </div>
+          <div class="box-row">
+            <span class="box-label">Status</span>
+            <span class="box-val">${renderStatusBadge(createdReq.status)}</span>
+          </div>
+          <div class="box-row">
+            <span class="box-label">Target SLA</span>
+            <span class="box-val font-semibold">${escapeHtml(createdReq.targetDeadline)}</span>
           </div>
         </div>
 
         <div class="success-actions">
-          <button type="button" class="btn btn-primary btn-block" id="btn-view-created-request">
+          <button type="button" class="btn btn-primary btn-block" id="btn-view-created-request" data-testid="view-created-request-btn">
             View Request Tracking
           </button>
-          <button type="button" class="btn btn-secondary btn-block mt-3" id="btn-return-home">
-            Return to Home
+          <button type="button" class="btn btn-secondary btn-block mt-3" id="btn-return-home" data-testid="return-dashboard-btn">
+            Return to Dashboard
           </button>
         </div>
       </div>
@@ -621,9 +647,11 @@ const ResidentModule = {
       container.innerHTML = `
         <div class="empty-state-card">
           <p>Request not found.</p>
-          <button type="button" class="btn btn-secondary" onclick="AppNavigation.navigateTo('resident-home')">Return Home</button>
+          <button type="button" class="btn btn-secondary" id="btn-notfound-home">Return to Dashboard</button>
         </div>
       `;
+      const nfBtn = container.querySelector("#btn-notfound-home");
+      if (nfBtn) nfBtn.addEventListener("click", () => AppNavigation.navigateTo("resident-home"));
       return;
     }
 
@@ -632,105 +660,116 @@ const ResidentModule = {
     const isClosed = req.status === "Closed";
 
     container.innerHTML = `
-      <div class="details-screen animate-fade-in">
-        <!-- Details Navigation Bar -->
+      <div class="details-screen animate-fade-in" data-testid="resident-request-details">
         <div class="details-top-bar">
-          <button type="button" class="btn-icon" id="btn-details-back" aria-label="Go back">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-details-back" aria-label="Go back">
             ${ICONS.arrowLeft}
+            <span>Back</span>
           </button>
           <div class="details-header-title">
-            <span class="details-id">#${req.id}</span>
+            <span class="details-id">#${escapeHtml(req.id)}</span>
           </div>
           <div class="details-status-badge">
             ${renderStatusBadge(req.status)}
           </div>
         </div>
 
-        <!-- Emergency Banner if Emergency -->
-        ${isEmergency ? `
+        ${
+          isEmergency
+            ? `
           <div class="emergency-banner-strip">
-            <span class="banner-icon">🚨</span>
+            <span class="banner-icon">${ICONS.alertTriangle}</span>
             <div class="banner-text">
               <strong>Emergency Request</strong>
-              <span class="banner-sub">${req.emergencyHoursRemaining || '03h 24m remaining (4h target)'}</span>
+              <span class="banner-sub">${escapeHtml(req.emergencyHoursRemaining || "4-Hour Priority SLA")}</span>
             </div>
           </div>
-        ` : ''}
+        `
+            : ""
+        }
 
-        <!-- Issue Summary Card -->
         <div class="details-card">
           <div class="details-meta-line">
-            <span class="cat-pill">${getCategoryIcon(req.category)} ${req.category}</span>
-            <span class="priority-pill ${isEmergency ? 'pill-emergency' : 'pill-normal'}">${req.priority}</span>
+            <span class="cat-pill">${getCategoryIcon(req.category)} ${escapeHtml(req.category)}</span>
+            <span class="priority-pill ${isEmergency ? "pill-emergency" : "pill-normal"}">${escapeHtml(req.priority)}</span>
+            <span class="text-xs text-secondary">Flat ${escapeHtml(req.flat)}</span>
           </div>
-          <h1 class="details-title">${req.title}</h1>
-          <p class="details-desc">${req.description || 'No additional notes provided.'}</p>
-          
-          ${req.photoUrl ? `
+          <h1 class="details-title">${escapeHtml(req.title)}</h1>
+          <p class="details-desc">${escapeHtml(req.description || "No additional notes provided.")}</p>
+
+          ${
+            req.photoUrl
+              ? `
             <div class="details-photo-box">
               <span class="photo-box-label">Attached Photo:</span>
-              <img src="${req.photoUrl}" alt="Attached photo" class="details-photo-img" />
+              <img src="${req.photoUrl}" alt="Attached issue photo" class="details-photo-img" />
             </div>
-          ` : ''}
+          `
+              : ""
+          }
 
           <div class="details-timestamp-info">
-            <span>Raised: ${req.createdAt}</span>
-            <span>Target: ${req.targetDeadline}</span>
+            <span>Raised: ${escapeHtml(req.createdAt)}</span>
+            <span>Target: ${escapeHtml(req.targetDeadline)}</span>
           </div>
         </div>
 
-        <!-- Assigned Technician Card -->
         <div class="details-card">
           <h3 class="card-section-label">Assigned Technician</h3>
-          ${req.technicianName && req.technicianName !== "Unassigned" ? `
+          ${
+            req.technicianName && req.technicianName !== "Unassigned"
+              ? `
             <div class="tech-info-row">
-              <div class="tech-avatar">
-                ${req.technicianName.charAt(0)}
-              </div>
+              <div class="tech-avatar">${escapeHtml(req.technicianName.charAt(0))}</div>
               <div class="tech-details">
-                <strong class="tech-name">${req.technicianName}</strong>
-                <span class="tech-role">${req.technicianSpecialty || req.category} Specialist</span>
+                <strong class="tech-name">${escapeHtml(req.technicianName)}</strong>
+                <span class="tech-role">${escapeHtml(req.technicianSpecialty || req.category)} Specialist</span>
               </div>
               <a href="tel:+919811054321" class="btn btn-secondary btn-sm tech-call-btn">
-                Call
+                ${ICONS.phone}
+                <span>Call</span>
               </a>
             </div>
-          ` : `
+          `
+              : `
             <div class="tech-unassigned-notice">
               <div class="unassigned-icon">${ICONS.clock}</div>
               <p>Technician assignment in progress by facility supervisor.</p>
             </div>
-          `}
+          `
+          }
         </div>
 
-        <!-- Status Progress Timeline -->
         <div class="details-card">
           <h3 class="card-section-label">Request Timeline</h3>
           <div class="timeline-container">
-            ${req.timeline.map((step, idx) => {
-              const isStepDone = Boolean(step.done || req.status === "Closed");
-              const isStepCurrent = Boolean(step.current && req.status !== "Closed");
-              return `
-                <div class="timeline-step ${isStepDone ? 'step-done' : ''} ${isStepCurrent ? 'step-current' : ''}">
+            ${req.timeline
+              .map((step, idx) => {
+                const isStepDone = Boolean(step.done || req.status === "Closed");
+                const isStepCurrent = Boolean(step.current && req.status !== "Closed");
+                return `
+                <div class="timeline-step ${isStepDone ? "step-done" : ""} ${isStepCurrent ? "step-current" : ""}">
                   <div class="timeline-marker">
                     <div class="marker-circle">
-                      ${isStepDone ? ICONS.check : (isStepCurrent ? '<span class="pulse-dot"></span>' : '')}
+                      ${isStepDone ? ICONS.check : isStepCurrent ? '<span class="pulse-dot"></span>' : ""}
                     </div>
-                    ${idx < req.timeline.length - 1 ? '<div class="timeline-line"></div>' : ''}
+                    ${idx < req.timeline.length - 1 ? '<div class="timeline-line"></div>' : ""}
                   </div>
                   <div class="timeline-content">
-                    <strong class="timeline-step-title">${step.title}</strong>
-                    <span class="timeline-step-time">${step.time || 'Pending'}</span>
+                    <strong class="timeline-step-title">${escapeHtml(step.title)}</strong>
+                    <span class="timeline-step-time">${escapeHtml(step.time || "Pending")}</span>
                   </div>
                 </div>
               `;
-            }).join("")}
+              })
+              .join("")}
           </div>
         </div>
 
-        <!-- Actions / Rating Prompt -->
         <div class="details-actions-area">
-          ${isCompleted ? `
+          ${
+            isCompleted
+              ? `
             <div class="awaiting-closure-card">
               <div class="prompt-icon">${ICONS.clock}</div>
               <div class="prompt-text">
@@ -738,9 +777,13 @@ const ResidentModule = {
                 <p>The technician has completed the work. Your request is awaiting Facility Manager closure.</p>
               </div>
             </div>
-          ` : ''}
+          `
+              : ""
+          }
 
-          ${isClosed && !req.rating ? `
+          ${
+            isClosed && !req.rating
+              ? `
             <div class="rate-prompt-card">
               <div class="prompt-icon">${ICONS.star}</div>
               <div class="prompt-text">
@@ -751,28 +794,32 @@ const ResidentModule = {
                 Rate Service
               </button>
             </div>
-          ` : ''}
+          `
+              : ""
+          }
 
-          ${isClosed && req.rating ? `
+          ${
+            isClosed && req.rating
+              ? `
             <div class="completed-rating-card">
               <div class="rating-header">
-                <strong>Your Rating & Review</strong>
+                <strong>Your Rating &amp; Review</strong>
                 <div class="rated-stars">${renderStarRating(req.rating, false)}</div>
               </div>
-              ${req.feedback ? `<p class="rated-feedback">"${req.feedback}"</p>` : ''}
+              ${req.feedback ? `<p class="rated-feedback">"${escapeHtml(req.feedback)}"</p>` : ""}
             </div>
-          ` : ''}
+          `
+              : ""
+          }
         </div>
       </div>
     `;
 
-    // Back button
     const backBtn = container.querySelector("#btn-details-back");
     if (backBtn) {
       backBtn.addEventListener("click", () => AppNavigation.navigateTo("resident-requests"));
     }
 
-    // Rating button (only available when closed and not yet rated)
     const rateBtn = container.querySelector("#btn-open-rating");
     if (rateBtn) {
       rateBtn.addEventListener("click", () => {
@@ -787,55 +834,70 @@ const ResidentModule = {
   renderRequestsList(container) {
     const user = FixMyFlatState.currentUser;
     const allRequests = FixMyFlatState.getRequests();
-    const residentRequests = allRequests.filter(r => r.flat === user.flat || r.residentName === user.name);
+    const residentRequests = allRequests.filter(
+      (r) => r.flat === user.flat || r.residentName === user.name
+    );
 
     container.innerHTML = `
-      <section class="my-requests-screen animate-fade-in">
+      <section class="my-requests-screen animate-fade-in" data-testid="resident-requests-page">
         <header class="screen-header-row">
           <div>
             <h1 class="screen-title">My Requests</h1>
-            <p class="screen-subtitle">Track and review all maintenance for Flat ${user.flat}</p>
+            <p class="screen-subtitle">Track and review all maintenance for Flat ${escapeHtml(user.flat)}</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-new-req-top">
-            + New Request
+            ${ICONS.plus}
+            <span>New Request</span>
           </button>
         </header>
 
-        <!-- Segmented Tab Filters: All / Active / Closed -->
-        <div class="tabs-segmented" role="tablist">
-          <button type="button" class="tab-item active" data-filter="all" role="tab">All (${residentRequests.length})</button>
-          <button type="button" class="tab-item" data-filter="active" role="tab">Active (${residentRequests.filter(r => r.status !== 'Closed').length})</button>
-          <button type="button" class="tab-item" data-filter="closed" role="tab">Closed (${residentRequests.filter(r => r.status === 'Closed').length})</button>
+        <div class="filter-bar-inline mt-4">
+          <div class="tabs-segmented" role="tablist">
+            <button type="button" class="tab-item active" data-filter="all" role="tab">All (${residentRequests.length})</button>
+            <button type="button" class="tab-item" data-filter="active" role="tab">Active (${residentRequests.filter((r) => r.status !== "Closed").length})</button>
+            <button type="button" class="tab-item" data-filter="closed" role="tab">Closed (${residentRequests.filter((r) => r.status === "Closed").length})</button>
+          </div>
+
+          <div class="search-input-wrap search-inline-sm">
+            <span class="search-icon">${ICONS.search}</span>
+            <input type="text" id="resident-search-input" class="search-input" placeholder="Search requests..." />
+          </div>
         </div>
 
-        <!-- Filtered List Container -->
-        <div class="requests-list mt-4" id="filtered-requests-container">
-          <!-- Populated by JS -->
-        </div>
+        <div class="requests-list mt-4" id="filtered-requests-container"></div>
       </section>
     `;
 
     const containerList = container.querySelector("#filtered-requests-container");
     const tabs = container.querySelectorAll(".tab-item");
+    const searchInput = container.querySelector("#resident-search-input");
+    let currentTab = "all";
 
-    const updateFilter = (filter) => {
+    const updateFilter = () => {
+      const q = searchInput ? searchInput.value.toLowerCase().trim() : "";
       let filtered = residentRequests;
-      if (filter === "active") filtered = residentRequests.filter(r => r.status !== "Closed");
-      if (filter === "closed") filtered = residentRequests.filter(r => r.status === "Closed");
+      if (currentTab === "active") filtered = filtered.filter((r) => r.status !== "Closed");
+      if (currentTab === "closed") filtered = filtered.filter((r) => r.status === "Closed");
+      if (q) {
+        filtered = filtered.filter(
+          (r) =>
+            (r.id || "").toLowerCase().includes(q) ||
+            (r.title || "").toLowerCase().includes(q) ||
+            (r.category || "").toLowerCase().includes(q)
+        );
+      }
 
       if (filtered.length === 0) {
         containerList.innerHTML = `
           <div class="empty-state-card">
             <div class="empty-icon">${ICONS.requests}</div>
-            <h3 class="empty-title">No ${filter} requests found</h3>
-            <p class="empty-text">There are currently no maintenance items in this tab.</p>
+            <h3 class="empty-title">No matching requests</h3>
+            <p class="empty-text">There are no maintenance requests matching your current filter.</p>
           </div>
         `;
       } else {
-        containerList.innerHTML = filtered.map(r => renderRequestCard(r)).join("");
-        
-        // Attach click handlers
-        containerList.querySelectorAll(".request-card").forEach(card => {
+        containerList.innerHTML = filtered.map((r) => renderRequestCard(r)).join("");
+        containerList.querySelectorAll(".request-card").forEach((card) => {
           card.addEventListener("click", () => {
             const reqId = card.getAttribute("data-request-id");
             AppNavigation.navigateTo("resident-details", { requestId: reqId });
@@ -844,21 +906,25 @@ const ResidentModule = {
       }
     };
 
-    tabs.forEach(tab => {
+    tabs.forEach((tab) => {
       tab.addEventListener("click", () => {
-        tabs.forEach(t => t.classList.remove("active"));
+        tabs.forEach((t) => t.classList.remove("active"));
         tab.classList.add("active");
-        updateFilter(tab.getAttribute("data-filter"));
+        currentTab = tab.getAttribute("data-filter");
+        updateFilter();
       });
     });
+
+    if (searchInput) {
+      searchInput.addEventListener("input", updateFilter);
+    }
 
     const newReqBtn = container.querySelector("#btn-new-req-top");
     if (newReqBtn) {
       newReqBtn.addEventListener("click", () => AppNavigation.navigateTo("resident-raise"));
     }
 
-    // Initial render
-    updateFilter("all");
+    updateFilter();
   },
 
   /**
@@ -869,17 +935,17 @@ const ResidentModule = {
 
     const modalContent = `
       <div class="rating-modal-content">
-        <div class="rating-check-badge">✓</div>
+        <div class="rating-check-badge">${ICONS.check}</div>
         <h3 class="rating-modal-title">Request Closed</h3>
-        <p class="rating-modal-sub">How was the service for "${req.title}"?</p>
-        
+        <p class="rating-modal-sub">How was the service for "${escapeHtml(req.title)}"?</p>
+
         <div id="modal-star-container" class="mt-4">
           ${renderStarRating(5, true)}
         </div>
 
         <div class="rating-feedback-area mt-4">
           <label for="rating-comment" class="form-label">Optional comments / feedback</label>
-          <textarea id="rating-comment" class="form-textarea" rows="3" placeholder="Tell us what you liked or how we can improve..."></textarea>
+          <textarea id="rating-comment" class="form-textarea" rows="3" placeholder="Share feedback about the technician and repair quality..."></textarea>
         </div>
       </div>
     `;
@@ -887,19 +953,25 @@ const ResidentModule = {
     openModal({
       title: "Rate Service",
       contentHtml: modalContent,
+      onRender: (modalEl) => {
+        const starContainer = modalEl.querySelector("#modal-star-container");
+        initStarRatingEvents(starContainer, (val) => {
+          selectedRating = val;
+        });
+      },
       buttons: [
         { label: "Cancel", className: "btn-secondary" },
         {
           label: "Submit Rating",
           className: "btn-primary",
+          id: "btn-submit-rating",
           onClick: () => {
             const commentInput = document.getElementById("rating-comment");
             const feedback = commentInput ? commentInput.value.trim() : "";
-            
+
             FixMyFlatState.submitRating(req.id, selectedRating, feedback);
-            showToast("Thank you! Rating submitted.", "success");
-            
-            // Re-render details screen
+            showToast("Thank you! Your rating has been recorded.", "success");
+
             const appContent = document.getElementById("main-app-content");
             if (appContent) this.renderDetails(appContent, req.id);
             return true;
@@ -907,14 +979,6 @@ const ResidentModule = {
         }
       ]
     });
-
-    // Bind star click events
-    setTimeout(() => {
-      const starContainer = document.getElementById("modal-star-container");
-      initStarRatingEvents(starContainer, (val) => {
-        selectedRating = val;
-      });
-    }, 50);
   },
 
   /**
@@ -929,38 +993,38 @@ const ResidentModule = {
           <p class="screen-subtitle">Apartment details and township contacts</p>
         </header>
 
-        <div class="profile-card">
+        <div class="profile-card mt-4">
           <div class="profile-avatar-row">
-            <div class="profile-avatar">${user.name.charAt(0)}</div>
+            <div class="profile-avatar">${escapeHtml(user.name.charAt(0))}</div>
             <div>
-              <h2 class="profile-name">${user.name}</h2>
-              <span class="badge-assigned">${user.role}</span>
+              <h2 class="profile-name">${escapeHtml(user.name)}</h2>
+              <span class="badge-assigned status-badge">${escapeHtml(user.role)}</span>
             </div>
           </div>
 
           <div class="profile-details-list">
             <div class="profile-row">
               <span class="p-label">Flat Number</span>
-              <span class="p-val font-semibold">${user.flat}</span>
+              <span class="p-val font-semibold">${escapeHtml(user.flat)}</span>
             </div>
             <div class="profile-row">
               <span class="p-label">Tower</span>
-              <span class="p-val">${user.tower}</span>
+              <span class="p-val">${escapeHtml(user.tower)}</span>
             </div>
             <div class="profile-row">
               <span class="p-label">Registered Phone</span>
-              <span class="p-val">${user.phone}</span>
+              <span class="p-val">${escapeHtml(user.phone)}</span>
             </div>
             <div class="profile-row">
               <span class="p-label">Email</span>
-              <span class="p-val">${user.email}</span>
+              <span class="p-val">${escapeHtml(user.email)}</span>
             </div>
           </div>
         </div>
 
         <div class="profile-card mt-4">
           <h3 class="card-section-label">Township Emergency Helpdesk</h3>
-          <p class="text-secondary text-sm mb-3">For catastrophic water pipeline burst, gas smell, or fire emergency:</p>
+          <p class="text-secondary text-sm mb-3">For major water pipeline burst, gas leak, or electrical fire hazard:</p>
           <div class="emergency-contact-box">
             <div>
               <strong>Central Control Room</strong>
@@ -971,8 +1035,8 @@ const ResidentModule = {
         </div>
 
         <div class="profile-card mt-4">
-          <h3 class="card-section-label">Prototype Controls</h3>
-          <p class="text-secondary text-sm mb-3">Reset demo data back to default initial township state anytime.</p>
+          <h3 class="card-section-label">Demo Controls</h3>
+          <p class="text-secondary text-sm mb-3">Restore requests, technicians, and notifications back to the default demo state.</p>
           <button type="button" class="btn btn-secondary btn-block text-danger" id="btn-reset-demo">
             Reset Demo Data
           </button>
@@ -983,15 +1047,14 @@ const ResidentModule = {
     const resetBtn = container.querySelector("#btn-reset-demo");
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
-        FixMyFlatState.resetDemoData();
-        showToast("Demo data reset to initial state", "info");
-        AppNavigation.navigateTo("resident-home");
+        FixMyFlatState.resetDemoData(true);
+        showToast("Demo data restored to initial state", "info");
       });
     }
   },
 
   /**
-   * Notifications Drawer / Screen
+   * Notifications Screen
    */
   renderNotifications(container) {
     const notifs = FixMyFlatState.notifications;
@@ -1003,31 +1066,39 @@ const ResidentModule = {
             <h1 class="screen-title">Notifications</h1>
             <p class="screen-subtitle">Service updates and maintenance alerts</p>
           </div>
-          <button type="button" class="btn-link text-sm" id="btn-mark-all-read">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-mark-all-read">
             Mark all read
           </button>
         </header>
 
-        <div class="notifs-list mt-3">
-          ${notifs.length > 0 ? notifs.map(n => `
-            <div class="notification-item ${n.read ? 'read' : 'unread'}" data-request-id="${n.requestId || ''}">
+        <div class="notifs-list mt-4">
+          ${
+            notifs.length > 0
+              ? notifs
+                  .map(
+                    (n) => `
+            <div class="notification-item ${n.read ? "read" : "unread"}" data-request-id="${escapeHtml(n.requestId || "")}">
               <div class="notif-dot-wrap">
-                <span class="notif-dot ${n.type}"></span>
+                <span class="notif-dot ${escapeHtml(n.type)}"></span>
               </div>
               <div class="notif-content">
                 <div class="notif-header">
-                  <h3 class="notif-title">${n.title}</h3>
-                  <span class="notif-time">${n.time}</span>
+                  <h3 class="notif-title">${escapeHtml(n.title)}</h3>
+                  <span class="notif-time">${escapeHtml(n.time)}</span>
                 </div>
-                <p class="notif-body">${n.message}</p>
-                ${n.requestId ? `<span class="notif-link">View Request #${n.requestId} →</span>` : ''}
+                <p class="notif-body">${escapeHtml(n.message)}</p>
+                ${n.requestId ? `<span class="notif-link">View Request #${escapeHtml(n.requestId)} →</span>` : ""}
               </div>
             </div>
-          `).join("") : `
+          `
+                  )
+                  .join("")
+              : `
             <div class="empty-state-card">
               <p>No notifications at this time.</p>
             </div>
-          `}
+          `
+          }
         </div>
       </section>
     `;
@@ -1041,7 +1112,7 @@ const ResidentModule = {
       });
     }
 
-    container.querySelectorAll(".notification-item").forEach(item => {
+    container.querySelectorAll(".notification-item").forEach((item) => {
       item.addEventListener("click", () => {
         const reqId = item.getAttribute("data-request-id");
         if (reqId) {

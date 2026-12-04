@@ -48,7 +48,7 @@ const CommitteeModule = {
         <div class="details-card mt-6">
           <div class="section-title-row">
             <h2 class="section-heading">SLA Performance vs Township Targets</h2>
-            <span class="badge-completed">SLA Compliance: 94%</span>
+            <span class="badge-completed status-badge">SLA Compliance: 94%</span>
           </div>
 
           <div class="cm-performance-grid mt-3">
@@ -176,25 +176,25 @@ const CommitteeModule = {
                   <td>Standard Complaint Resolution</td>
                   <td>≤ 2.0 Days</td>
                   <td><strong>${report.avgClosureDays} Days</strong></td>
-                  <td><span class="badge-completed">Passed</span></td>
+                  <td><span class="badge-completed status-badge">Passed</span></td>
                 </tr>
                 <tr>
                   <td>Emergency Incident Resolution</td>
                   <td>≤ 4.0 Hours</td>
                   <td><strong>${report.actualEmergencyHours} Hours</strong></td>
-                  <td><span class="badge-completed">Passed</span></td>
+                  <td><span class="badge-completed status-badge">Passed</span></td>
                 </tr>
                 <tr>
                   <td>Resident Quality Satisfaction</td>
                   <td>≥ 4.0 / 5.0</td>
                   <td><strong>${report.residentRating} / 5.0</strong></td>
-                  <td><span class="badge-completed">Passed</span></td>
+                  <td><span class="badge-completed status-badge">Passed</span></td>
                 </tr>
                 <tr>
                   <td>Active Work Backlog</td>
                   <td>< 50 Units</td>
                   <td><strong>${report.activeBacklog} Units</strong></td>
-                  <td><span class="badge-completed">Healthy</span></td>
+                  <td><span class="badge-completed status-badge">Healthy</span></td>
                 </tr>
               </tbody>
             </table>
@@ -245,7 +245,7 @@ const CommitteeModule = {
             <div class="profile-avatar">${user.name.charAt(0)}</div>
             <div>
               <h2 class="profile-name">${user.name}</h2>
-              <span class="badge-assigned">${user.role}</span>
+              <span class="badge-assigned status-badge">${escapeHtml(user.role)}</span>
             </div>
           </div>
 

@@ -1,83 +1,49 @@
 /**
  * FixMyFlat - Main Application Controller
- * Initializes layout bindings, fast role switching, notifications drawer, and demo reset
+ * Initializes layout bindings, fast role switching, notifications modal, and demo reset
  */
 
 const App = {
   init() {
-    // Bind Top Bar & Header Controls
     this.bindHeaderActions();
-
-    // Initialize Navigation Router
     AppNavigation.init();
-
-    // Check emergency alerts for subtle sound or toast on init
     this.checkForEmergencyAlerts();
   },
 
   bindHeaderActions() {
-    // Quick Role Switcher Button in Header & Sidebar
     const roleSwitcherButtons = document.querySelectorAll(".btn-switch-role");
-    roleSwitcherButtons.forEach(btn => {
+    roleSwitcherButtons.forEach((btn) => {
       btn.addEventListener("click", () => this.openRoleSwitcherModal());
     });
 
-    // Top Bar Notification Bell Click
     const notifButtons = document.querySelectorAll(".btn-open-notifications");
-    notifButtons.forEach(btn => {
+    notifButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
         const user = FixMyFlatState.currentUser;
-        if (user.roleKey === "resident") {
+        if (user && user.roleKey === "resident") {
           AppNavigation.navigateTo("resident-notifs");
         } else {
-          // Open notifications modal for other roles
           this.openNotificationsModal();
         }
       });
     });
 
-    // Logout Buttons
     const logoutButtons = document.querySelectorAll(".btn-logout");
-    logoutButtons.forEach(btn => {
+    logoutButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
         openModal({
           title: "Sign Out",
-          contentHtml: `
-            <p>Switch back to the role selection screen?</p>
-          `,
+          contentHtml: `<p>Return to the FixMyFlat welcome and role-selection screen?</p>`,
           buttons: [
-            { label: "Cancel", className: "btn-secondary" },
+            { label: "Cancel", className: "btn-secondary", id: "btn-cancel-logout" },
             {
               label: "Sign Out",
               className: "btn-primary",
+              id: "btn-confirm-logout",
+              testId: "confirm-logout-btn",
               onClick: () => {
-                AppNavigation.navigateTo("login");
+                FixMyFlatState.logout();
                 showToast("Signed out of demo session", "info");
-                return true;
-              }
-            }
-          ]
-        });
-      });
-    });
-
-    // Global reset button in profile or footer
-    const resetButtons = document.querySelectorAll(".btn-reset-demo-all");
-    resetButtons.forEach(btn => {
-      btn.addEventListener("click", () => {
-        openModal({
-          title: "Reset Township Prototype Data",
-          contentHtml: `
-            <p>This will restore all 1,300 monthly mock records, active requests, and initial technician statuses to the default township state.</p>
-          `,
-          buttons: [
-            { label: "Cancel", className: "btn-secondary" },
-            {
-              label: "Reset Data",
-              className: "btn-primary text-danger",
-              onClick: () => {
-                FixMyFlatState.resetDemoData();
-                showToast("Data restored to factory demo state", "info");
                 return true;
               }
             }
@@ -90,66 +56,70 @@ const App = {
   openRoleSwitcherModal() {
     const cur = FixMyFlatState.currentUser ? FixMyFlatState.currentUser.roleKey : "resident";
 
+    const roles = [
+      {
+        key: "resident",
+        title: "Resident",
+        sub: "Vrutti Patil · Flat A-1204",
+        icon: ICONS.home
+      },
+      {
+        key: "manager",
+        title: "Facility Manager",
+        sub: "Vikram Singh · Dispatch & Ops",
+        icon: ICONS.building
+      },
+      {
+        key: "technician",
+        title: "Technician",
+        sub: "Rahul Verma · Plumbing Specialist",
+        icon: ICONS.wrench
+      },
+      {
+        key: "committee",
+        title: "Managing Committee",
+        sub: "Priya Sharma · Board Oversight",
+        icon: ICONS.shield
+      }
+    ];
+
     const contentHtml = `
       <div class="role-switcher-modal">
-        <p class="text-sm text-secondary mb-3">Instantly switch role to test FixMyFlat from any perspective:</p>
-
+        <p class="text-sm text-secondary mb-3">Switch role to inspect FixMyFlat from any operational perspective:</p>
         <div class="role-quick-grid">
-          <button type="button" class="role-quick-card ${cur === 'resident' ? 'active' : ''}" data-switch-role="resident">
-            <div class="role-icon-box">🏡</div>
-            <div class="role-text-box">
-              <strong class="r-title">Resident</strong>
-              <span class="r-sub">Vrutti Patil · Flat A-1204</span>
-            </div>
-            ${cur === 'resident' ? '<span class="active-badge">Active</span>' : ''}
-          </button>
-
-          <button type="button" class="role-quick-card ${cur === 'technician' ? 'active' : ''}" data-switch-role="technician">
-            <div class="role-icon-box">🔧</div>
-            <div class="role-text-box">
-              <strong class="r-title">Technician</strong>
-              <span class="r-sub">Rahul Verma · Plumbing Specialist</span>
-            </div>
-            ${cur === 'technician' ? '<span class="active-badge">Active</span>' : ''}
-          </button>
-
-          <button type="button" class="role-quick-card ${cur === 'manager' ? 'active' : ''}" data-switch-role="manager">
-            <div class="role-icon-box">🏢</div>
-            <div class="role-text-box">
-              <strong class="r-title">Facility Manager</strong>
-              <span class="r-sub">Vikram Singh · Dispatch & Ops</span>
-            </div>
-            ${cur === 'manager' ? '<span class="active-badge">Active</span>' : ''}
-          </button>
-
-          <button type="button" class="role-quick-card ${cur === 'committee' ? 'active' : ''}" data-switch-role="committee">
-            <div class="role-icon-box">📜</div>
-            <div class="role-text-box">
-              <strong class="r-title">Managing Committee</strong>
-              <span class="r-sub">Priya Sharma · Board Oversight</span>
-            </div>
-            ${cur === 'committee' ? '<span class="active-badge">Active</span>' : ''}
-          </button>
+          ${roles
+            .map(
+              (r) => `
+            <button type="button" class="role-quick-card ${cur === r.key ? "active" : ""}" data-switch-role="${r.key}" data-testid="switch-role-${r.key}">
+              <div class="role-icon-box">${r.icon}</div>
+              <div class="role-text-box">
+                <strong class="r-title">${escapeHtml(r.title)}</strong>
+                <span class="r-sub">${escapeHtml(r.sub)}</span>
+              </div>
+              ${cur === r.key ? '<span class="active-badge">Active</span>' : ""}
+            </button>
+          `
+            )
+            .join("")}
         </div>
       </div>
     `;
 
     openModal({
-      title: "Switch User Role",
+      title: "Switch Demo Role",
       contentHtml,
-      buttons: [
-        { label: "Close", className: "btn-secondary" }
-      ]
-    });
-
-    const cards = document.querySelectorAll("[data-switch-role]");
-    cards.forEach(card => {
-      card.addEventListener("click", () => {
-        const role = card.getAttribute("data-switch-role");
-        FixMyFlatState.setCurrentUser(role);
-        closeModal();
-        showToast(`Switched view to ${FixMyFlatState.currentUser.name} (${FixMyFlatState.currentUser.role})`, "info");
-      });
+      buttons: [{ label: "Close", className: "btn-secondary" }],
+      onRender: (modalEl) => {
+        modalEl.querySelectorAll("[data-switch-role]").forEach((card) => {
+          card.addEventListener("click", () => {
+            const role = card.getAttribute("data-switch-role");
+            if (FixMyFlatState.setCurrentUser(role)) {
+              closeModal();
+              showToast(`Switched view to ${FixMyFlatState.currentUser.name} (${FixMyFlatState.currentUser.role})`, "info");
+            }
+          });
+        });
+      }
     });
   },
 
@@ -157,18 +127,26 @@ const App = {
     const notifs = FixMyFlatState.notifications;
     const contentHtml = `
       <div class="notifs-list-modal">
-        ${notifs.length > 0 ? notifs.map(n => `
-          <div class="notification-item ${n.read ? 'read' : 'unread'}">
-            <div class="notif-dot-wrap"><span class="notif-dot ${n.type}"></span></div>
+        ${
+          notifs.length > 0
+            ? notifs
+                .map(
+                  (n) => `
+          <div class="notification-item ${n.read ? "read" : "unread"}">
+            <div class="notif-dot-wrap"><span class="notif-dot ${escapeHtml(n.type)}"></span></div>
             <div class="notif-content">
               <div class="notif-header">
-                <strong class="notif-title">${n.title}</strong>
-                <span class="notif-time">${n.time}</span>
+                <strong class="notif-title">${escapeHtml(n.title)}</strong>
+                <span class="notif-time">${escapeHtml(n.time)}</span>
               </div>
-              <p class="notif-body">${n.message}</p>
+              <p class="notif-body">${escapeHtml(n.message)}</p>
             </div>
           </div>
-        `).join("") : `<p class="text-secondary p-4 text-center">No notifications at this time.</p>`}
+        `
+                )
+                .join("")
+            : `<p class="text-secondary p-4 text-center">No notifications at this time.</p>`
+        }
       </div>
     `;
 
@@ -192,14 +170,13 @@ const App = {
 
   checkForEmergencyAlerts() {
     const requests = FixMyFlatState.getRequests();
-    const activeEmergency = requests.find(r => r.priority === "Emergency" && r.status !== "Closed");
+    const activeEmergency = requests.find((r) => r.priority === "Emergency" && r.status !== "Closed");
     if (activeEmergency) {
-      console.log(`Active township emergency tracked: #${activeEmergency.id}`);
+      console.info(`Active township emergency tracked: #${activeEmergency.id}`);
     }
   }
 };
 
-// Start application when DOM is ready
 document.addEventListener("DOMContentLoaded", () => {
   App.init();
 });

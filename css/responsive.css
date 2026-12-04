@@ -1,16 +1,43 @@
 /**
  * FixMyFlat - Responsive Layout & Breakpoints
- * Mobile-first media queries for phone, tablet, laptop, and desktop displays
+ * Phone (<768px), Tablet (768px - 1024px), Laptop & Desktop (>1024px)
  */
 
-/* Mobile Base & Phones (<768px) */
+/* Tablet & Below (<= 1024px) */
+@media (max-width: 1024px) {
+  .login-shell {
+    grid-template-columns: 1fr;
+    max-width: 580px;
+  }
+
+  .login-hero-panel {
+    padding: 26px 24px;
+    gap: 18px;
+  }
+
+  .hero-highlights {
+    display: none;
+  }
+
+  .resident-two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .charts-two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .tech-duty-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* Mobile Base & Phones (< 768px) */
 @media (max-width: 767px) {
-  /* Hide Desktop Sidebar */
   .desktop-sidebar {
     display: none !important;
   }
 
-  /* Show Mobile Top Bar & Bottom Navigation */
   .mobile-top-bar {
     display: block !important;
   }
@@ -20,7 +47,7 @@
   }
 
   .main-content-scrollable {
-    padding: 18px 16px 88px 16px; /* extra bottom padding for bottom nav */
+    padding: 18px 14px 86px;
   }
 
   .desktop-only {
@@ -31,81 +58,22 @@
     display: block !important;
   }
 
-  /* Typography on phones */
-  .resident-title {
-    font-size: 1.45rem;
-  }
-
-  .screen-title {
+  .screen-title, .resident-title, .mgr-title, .tech-title, .cm-title {
     font-size: 1.25rem;
   }
 
-  /* Report an Issue CTA adjustments */
-  .report-cta-card {
-    padding: 18px 16px;
-    margin-top: 18px;
+  .dashboard-header-row, .screen-header-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .cta-content {
-    gap: 14px;
+  .dashboard-header-row .btn, .screen-header-row .btn {
+    width: 100%;
   }
 
-  .cta-icon-wrapper {
-    width: 44px;
-    height: 44px;
-  }
-
-  .cta-heading {
-    font-size: 1.0625rem;
-  }
-
-  /* Category Selection Grid - Clean 2-column touch cards */
-  .category-selection-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .category-card {
-    padding: 16px 12px;
-    align-items: center;
-    text-align: center;
-    min-height: 90px;
-  }
-
-  .category-card-icon {
-    width: 36px;
-    height: 36px;
-    margin: 0 auto 8px;
-  }
-
-  .category-card-title {
-    font-size: 0.9375rem;
-  }
-
-  .category-card-desc {
-    display: none; /* keep clean on tiny screens */
-  }
-
-  /* Priority Selector */
-  .priority-selector {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .mobile-nav-btn {
-    min-width: 48px;
-    min-height: 48px;
-    justify-content: center;
-  }
-
-  .btn {
-    min-height: 44px;
-  }
-
-  /* Facility Manager Metrics - 2x2 grid on mobile */
   .metrics-grid {
     grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
+    gap: 10px;
   }
 
   .metric-card {
@@ -116,44 +84,32 @@
     font-size: 1.45rem;
   }
 
-  /* Tech Duty Grid */
-  .tech-duty-grid {
+  .form-card {
+    padding: 18px 16px;
+  }
+
+  .form-grid-two {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .category-selection-grid {
     grid-template-columns: 1fr;
   }
 
-  /* Filter toolbar on mobile */
-  .filter-dropdowns-row {
+  .priority-selector {
     grid-template-columns: 1fr;
   }
 
-  /* Charts and SLA Grids */
-  .charts-two-col {
-    grid-template-columns: 1fr;
-    gap: 16px;
+  .form-actions-bar {
+    flex-direction: column-reverse;
+    align-items: stretch;
   }
 
-  .sla-comparison-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
+  .form-actions-bar .btn {
+    width: 100%;
   }
 
-  .cm-performance-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .cm-category-stats {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-  }
-
-  .cm-report-cta {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 14px;
-  }
-
-  /* SLA Info Strip on Home */
   .sla-info-strip {
     flex-direction: column;
     align-items: flex-start;
@@ -164,30 +120,62 @@
     display: none;
   }
 
-  /* Modal responsive sizing */
-  .modal-dialog {
-    max-width: 95vw;
-    margin: 10px;
+  .filter-dropdowns-row {
+    grid-template-columns: 1fr;
   }
 
-  .modal-header {
-    padding: 14px 18px;
+  .search-inline-sm {
+    max-width: 100%;
   }
 
-  .modal-body {
-    padding: 16px 18px;
+  .tech-duty-grid {
+    grid-template-columns: 1fr;
   }
 
-  .modal-footer {
-    padding: 12px 18px;
+  .sla-comparison-grid,
+  .cm-performance-grid {
+    grid-template-columns: 1fr;
   }
 
-  /* Login Card full width */
+  .cm-category-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .cm-report-cta,
+  .rate-prompt-card,
+  .escalation-alert-banner,
+  .resident-contact-row,
+  .tech-info-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .login-wrapper {
+    padding: 14px;
+  }
+
+  .login-hero-panel {
+    padding: 20px 18px;
+  }
+
+  .hero-heading {
+    font-size: 1.2rem;
+  }
+
   .login-card {
-    padding: 24px 20px;
+    padding: 22px 18px;
   }
 
-  /* Toast notification on mobile: top centered */
+  .modal-dialog {
+    max-width: 96vw;
+  }
+
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding: 14px 16px;
+  }
+
   .toast-container {
     top: 12px;
     right: 12px;
@@ -196,30 +184,21 @@
 
   .toast-item {
     width: 100%;
-    justify-content: center;
   }
 }
 
 /* Tablet Screens (768px - 1024px) */
 @media (min-width: 768px) and (max-width: 1024px) {
   .desktop-sidebar {
-    width: 210px;
-  }
-
-  .sidebar-brand-box {
-    padding: 20px 14px;
+    width: 220px;
   }
 
   .main-content-scrollable {
-    padding: 24px 24px;
+    padding: 24px 22px;
   }
 
   .metrics-grid {
     grid-template-columns: repeat(2, 1fr);
-  }
-
-  .charts-two-col {
-    grid-template-columns: 1fr;
   }
 
   .mobile-only {

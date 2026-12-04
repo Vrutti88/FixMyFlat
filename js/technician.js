@@ -1,84 +1,146 @@
 /**
  * FixMyFlat - Technician Experience
- * Dashboard (Today's Work), Assigned Requests, Interactive Request Detail & Status Updates, History, Profile
+ * Technician Workspace, Assigned Jobs, Request Details & Supported Status Updates, Work History, Profile
  */
 
 const TechnicianModule = {
+  activeStatusFilter: "all",
+
+  getTechnicianRequests(user) {
+    const allRequests = FixMyFlatState.getRequests();
+    return allRequests.filter(
+      (r) => r.technicianId === user.id || r.technicianName === user.name
+    );
+  },
+
   renderDashboard(container) {
     const user = FixMyFlatState.currentUser;
-    const allRequests = FixMyFlatState.getRequests();
+    const techRecord = FixMyFlatState.technicians.find((t) => t.id === user.id) || {};
+    const myRequests = this.getTechnicianRequests(user);
 
-    // Requests assigned to this technician or unassigned matching specialty
-    const assignedRequests = allRequests.filter(r => 
-      (r.technicianId === user.id || r.technicianName === user.name) && 
-      r.status !== "Closed"
-    );
-
-    const emergencyCount = assignedRequests.filter(r => r.priority === "Emergency").length;
-    const activeCount = assignedRequests.length;
+    const openRequests = myRequests.filter((r) => r.status !== "Closed");
+    const assignedOnlyCount = openRequests.filter((r) => ["Assigned", "Accepted"].includes(r.status)).length;
+    const inProgressCount = openRequests.filter((r) => ["In Progress", "Escalated"].includes(r.status)).length;
+    const completedCount = myRequests.filter((r) => ["Completed", "Closed"].includes(r.status)).length;
+    const emergencyCount = openRequests.filter((r) => r.priority === "Emergency").length;
+    const ratingVal = techRecord.rating || "4.8";
 
     container.innerHTML = `
-      <section class="technician-dashboard animate-fade-in">
-        <header class="tech-header">
-          <div class="tech-role-badge">Specialist · ${user.specialty || 'Maintenance'}</div>
-          <h1 class="tech-title">Good morning, ${user.name.split(" ")[0]}</h1>
-          <p class="tech-subtitle">Here is your scheduled workload for today.</p>
+      <section class="technician-dashboard animate-fade-in" data-testid="technician-dashboard">
+        <header class="dashboard-header-row">
+          <div>
+            <div class="tech-role-badge">Specialist · ${escapeHtml(user.specialty || "Maintenance")}</div>
+            <h1 class="tech-title">Technician Workspace — ${escapeHtml(user.name)}</h1>
+            <p class="tech-subtitle">Manage your assigned work orders and update job statuses in real time.</p>
+          </div>
         </header>
 
-        <!-- Workload Summary Counter Bar -->
-        <div class="tech-work-summary">
-          <div class="summary-col">
-            <span class="summary-num">${activeCount}</span>
-            <span class="summary-label">Assigned today</span>
+        <!-- Dynamic Workload KPIs -->
+        <div class="metrics-grid mt-4" data-testid="tech-stats-grid">
+          <div class="metric-card">
+            <span class="metric-value text-navy" id="stat-tech-assigned" data-testid="tech-stat-assigned">${assignedOnlyCount}</span>
+            <span class="metric-label">Assigned / Pending</span>
+            <span class="metric-sub text-muted">Ready to accept or start</span>
           </div>
-          <div class="summary-divider"></div>
-          <div class="summary-col">
-            <span class="summary-num text-emergency">${emergencyCount}</span>
-            <span class="summary-label">Emergency SLA</span>
+
+          <div class="metric-card">
+            <span class="metric-value text-accent" id="stat-tech-inprogress" data-testid="tech-stat-inprogress">${inProgressCount}</span>
+            <span class="metric-label">In Progress</span>
+            <span class="metric-sub text-muted">Active site repairs</span>
           </div>
-          <div class="summary-divider"></div>
-          <div class="summary-col">
-            <span class="summary-num text-success">★ 4.8</span>
-            <span class="summary-label">Resident rating</span>
+
+          <div class="metric-card">
+            <span class="metric-value text-success" id="stat-tech-completed" data-testid="tech-stat-completed">${completedCount}</span>
+            <span class="metric-label">Completed</span>
+            <span class="metric-sub text-muted">Finished &amp; closed jobs</span>
+          </div>
+
+          <div class="metric-card ${emergencyCount > 0 ? "metric-card-emergency" : ""}">
+            <span class="metric-value ${emergencyCount > 0 ? "text-emergency" : ""}">${emergencyCount}</span>
+            <span class="metric-label">Emergency SLA</span>
+            <span class="metric-sub text-muted">Rating: ★ ${escapeHtml(ratingVal)} / 5</span>
           </div>
         </div>
 
-        <!-- Priority Alerts -->
-        ${emergencyCount > 0 ? `
+        <!-- Emergency Alert Banner -->
+        ${
+          emergencyCount > 0
+            ? `
           <div class="emergency-alert-card">
-            <div class="alert-icon">🚨</div>
+            <div class="alert-icon-badge">${ICONS.alertTriangle}</div>
             <div class="alert-content">
-              <strong>Emergency task needs prompt attention</strong>
-              <p>4-hour SLA active. Complete site inspection before threshold.</p>
+              <strong>${emergencyCount} Emergency ${emergencyCount === 1 ? "Task Requires" : "Tasks Require"} Immediate Attention</strong>
+              <p>4-hour Emergency SLA active. Prioritize site inspection before threshold.</p>
             </div>
           </div>
-        ` : ''}
+        `
+            : ""
+        }
 
-        <!-- Assigned Requests List -->
-        <section class="tech-tasks-section">
+        <!-- Assigned Requests Queue with Quick Filter -->
+        <section class="tech-tasks-section mt-6">
           <div class="section-title-row">
-            <h2 class="section-heading">Today's Work</h2>
-            <span class="count-pill">${assignedRequests.length} active</span>
+            <div class="section-title-left">
+              <h2 class="section-heading">Assigned Maintenance Requests</h2>
+              <span class="count-pill">${openRequests.length} open</span>
+            </div>
+            <div class="tabs-segmented" role="tablist" aria-label="Filter assigned jobs">
+              <button type="button" class="tab-item ${this.activeStatusFilter === "all" ? "active" : ""}" data-tech-filter="all">All (${openRequests.length})</button>
+              <button type="button" class="tab-item ${this.activeStatusFilter === "Assigned" ? "active" : ""}" data-tech-filter="Assigned">Assigned</button>
+              <button type="button" class="tab-item ${this.activeStatusFilter === "In Progress" ? "active" : ""}" data-tech-filter="In Progress">In Progress</button>
+              <button type="button" class="tab-item ${this.activeStatusFilter === "Completed" ? "active" : ""}" data-tech-filter="Completed">Completed</button>
+            </div>
           </div>
 
-          <div class="requests-list" id="tech-requests-list">
-            ${assignedRequests.length > 0 
-              ? assignedRequests.map(r => this.renderTechRequestCard(r)).join("")
-              : `
-                <div class="empty-state-card">
-                  <div class="empty-icon">${ICONS.check}</div>
-                  <h3 class="empty-title">All caught up!</h3>
-                  <p class="empty-text">No active tasks assigned to your queue at the moment.</p>
-                </div>
-              `
-            }
+          <div class="requests-list" id="tech-requests-list" data-testid="tech-requests-list">
+            <!-- Rendered below -->
           </div>
         </section>
       </section>
     `;
 
-    // Attach click events to cards
-    container.querySelectorAll(".tech-card-action").forEach(btn => {
+    const listEl = container.querySelector("#tech-requests-list");
+    const renderFilteredList = () => {
+      let filtered = openRequests;
+      if (this.activeStatusFilter === "Assigned") {
+        filtered = openRequests.filter((r) => r.status === "Assigned" || r.status === "Accepted");
+      } else if (this.activeStatusFilter === "In Progress") {
+        filtered = openRequests.filter((r) => r.status === "In Progress" || r.status === "Escalated");
+      } else if (this.activeStatusFilter === "Completed") {
+        filtered = myRequests.filter((r) => r.status === "Completed" || r.status === "Closed");
+      }
+
+      if (!listEl) return;
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="empty-state-card" data-testid="tech-empty-list">
+            <div class="empty-icon">${ICONS.check}</div>
+            <h3 class="empty-title">No matching tasks</h3>
+            <p class="empty-text">There are currently no maintenance requests in this status filter.</p>
+          </div>
+        `;
+      } else {
+        listEl.innerHTML = filtered.map((r) => this.renderTechRequestCard(r)).join("");
+        this.bindTechCardEvents(listEl);
+      }
+    };
+
+    container.querySelectorAll("[data-tech-filter]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        container.querySelectorAll("[data-tech-filter]").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        this.activeStatusFilter = tab.getAttribute("data-tech-filter");
+        renderFilteredList();
+      });
+    });
+
+    renderFilteredList();
+  },
+
+  bindTechCardEvents(scope) {
+    if (!scope) return;
+
+    scope.querySelectorAll(".tech-card-action").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const reqId = btn.getAttribute("data-request-id");
@@ -86,10 +148,17 @@ const TechnicianModule = {
       });
     });
 
-    container.querySelectorAll(".request-card").forEach(card => {
+    scope.querySelectorAll(".request-card").forEach((card) => {
       card.addEventListener("click", () => {
         const reqId = card.getAttribute("data-request-id");
         AppNavigation.navigateTo("tech-details", { requestId: reqId });
+      });
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          const reqId = card.getAttribute("data-request-id");
+          AppNavigation.navigateTo("tech-details", { requestId: reqId });
+        }
       });
     });
   },
@@ -98,37 +167,43 @@ const TechnicianModule = {
     const isEmergency = req.priority === "Emergency";
     const icon = getCategoryIcon(req.category);
 
-    let nextActionLabel = "View Details";
+    let nextActionLabel = "Open Details";
     if (req.status === "Assigned") nextActionLabel = "Accept Job";
     else if (req.status === "Accepted") nextActionLabel = "Start Work";
-    else if (req.status === "In Progress") nextActionLabel = "Update / Complete";
+    else if (req.status === "In Progress" || req.status === "Escalated") nextActionLabel = "Update Status";
 
     return `
-      <article class="request-card ${isEmergency ? 'is-emergency' : ''}" data-request-id="${req.id}">
-        ${isEmergency ? `
+      <article class="request-card ${isEmergency ? "is-emergency" : ""}" data-request-id="${escapeHtml(req.id)}" data-testid="tech-card-${escapeHtml(req.id)}" tabindex="0" role="button" aria-label="Open request ${escapeHtml(req.title)}">
+        ${
+          isEmergency
+            ? `
           <div class="card-emergency-badge">
-            <span class="emergency-icon">🚨</span>
-            <span class="emergency-text">Emergency · ${req.emergencyHoursRemaining || '4h target'}</span>
+            <span class="emergency-icon" aria-hidden="true">${ICONS.alertTriangle}</span>
+            <span class="emergency-text">Emergency · ${escapeHtml(req.emergencyHoursRemaining || "4h target")}</span>
           </div>
-        ` : ''}
+        `
+            : ""
+        }
 
         <div class="card-header-row">
           <div class="card-title-group">
-            <div class="card-category-icon">${icon}</div>
+            <div class="card-category-icon" aria-hidden="true">${icon}</div>
             <div>
-              <h3 class="card-title">${req.title}</h3>
-              <p class="card-meta">Flat ${req.flat} · ${req.tower} · ${req.residentName}</p>
+              <h3 class="card-title">${escapeHtml(req.title)}</h3>
+              <p class="card-meta">Flat ${escapeHtml(req.flat)} · ${escapeHtml(req.tower)} · ${escapeHtml(req.residentName)}</p>
+              <p class="tech-card-desc">${escapeHtml(req.description || "")}</p>
             </div>
           </div>
-          <div class="card-id-tag">#${req.id}</div>
+          <div class="card-id-tag">#${escapeHtml(req.id)}</div>
         </div>
 
         <div class="card-bottom-row mt-3">
           <div class="card-status-tech">
             ${renderStatusBadge(req.status)}
-            <span class="text-xs text-secondary">Target: ${req.targetDeadline}</span>
+            <span class="priority-pill ${isEmergency ? "pill-emergency" : "pill-normal"}">${escapeHtml(req.priority)}</span>
+            <span class="text-xs text-secondary">Target: ${escapeHtml(req.targetDeadline)}</span>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm tech-card-action" data-request-id="${req.id}">
+          <button type="button" class="btn btn-primary btn-sm tech-card-action" data-request-id="${escapeHtml(req.id)}" data-testid="tech-open-${escapeHtml(req.id)}">
             ${nextActionLabel} →
           </button>
         </div>
@@ -137,10 +212,9 @@ const TechnicianModule = {
   },
 
   /**
-   * Technician Request Detail Screen with Interactive State Transitions:
-   * Assigned -> [ Accept Request ]
-   * Accepted -> [ Start Work ]
-   * In Progress -> [ Mark Completed ]
+   * Technician Request Detail Screen with Supported Status Transitions:
+   * Assigned -> Accepted -> In Progress -> Completed
+   * (Escalated -> Completed)
    */
   renderDetails(container, requestId) {
     const req = FixMyFlatState.getRequestById(requestId);
@@ -148,191 +222,206 @@ const TechnicianModule = {
       container.innerHTML = `
         <div class="empty-state-card">
           <p>Request not found.</p>
-          <button type="button" class="btn btn-secondary" onclick="AppNavigation.navigateTo('tech-home')">Return</button>
+          <button type="button" class="btn btn-secondary" id="btn-tech-notfound">Return to Workspace</button>
         </div>
       `;
+      const nf = container.querySelector("#btn-tech-notfound");
+      if (nf) nf.addEventListener("click", () => AppNavigation.navigateTo("tech-home"));
       return;
     }
 
     const isEmergency = req.priority === "Emergency";
 
-    // Dynamic Action Button based on status
     let actionButtonHtml = "";
     if (req.status === "Assigned") {
       actionButtonHtml = `
-        <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-tech-accept">
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-tech-accept" data-testid="tech-accept-btn">
           Accept Request
         </button>
       `;
     } else if (req.status === "Accepted") {
       actionButtonHtml = `
-        <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-tech-start">
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-tech-start" data-testid="tech-start-btn">
           Start Work
         </button>
       `;
     } else if (req.status === "In Progress" || req.status === "Escalated") {
       actionButtonHtml = `
-        <div class="btn-group-stacked">
-          <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-tech-complete">
-            Mark Completed ✓
-          </button>
-        </div>
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-tech-complete" data-testid="tech-complete-btn">
+          Mark Completed
+        </button>
       `;
     } else if (req.status === "Completed") {
       actionButtonHtml = `
-        <div class="status-callout-completed">
+        <div class="status-callout-completed" data-testid="tech-completed-callout">
           <div class="callout-icon">${ICONS.check}</div>
           <div>
             <strong>Marked as Completed</strong>
-            <p class="text-sm">Awaiting Facility Manager closure.</p>
+            <p class="text-sm text-secondary">Work finished and logged. Awaiting official Facility Manager closure.</p>
           </div>
         </div>
       `;
     } else if (req.status === "Closed") {
       actionButtonHtml = `
-        <div class="status-callout-closed">
+        <div class="status-callout-closed" data-testid="tech-closed-callout">
           <strong>Request Closed</strong>
-          ${req.rating ? `<p class="mt-1">Resident rating received: ★ ${req.rating}/5</p>` : ''}
+          ${req.rating ? `<p class="mt-1">Resident rating received: ★ ${req.rating}/5</p>` : `<p class="text-sm text-secondary mt-1">Officially verified and closed by Facility Manager.</p>`}
+        </div>
+      `;
+    } else {
+      actionButtonHtml = `
+        <div class="status-callout-closed">
+          <strong>Status: ${escapeHtml(req.status)}</strong>
+          <p class="text-sm text-secondary mt-1">No technician actions available in the current state.</p>
         </div>
       `;
     }
 
     container.innerHTML = `
-      <div class="tech-details-screen animate-fade-in">
+      <div class="tech-details-screen animate-fade-in" data-testid="tech-request-details">
         <div class="details-top-bar">
-          <button type="button" class="btn-icon" id="btn-tech-back" aria-label="Go back">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-tech-back" aria-label="Go back">
             ${ICONS.arrowLeft}
+            <span>Back to Workspace</span>
           </button>
           <div class="details-header-title">
-            <span class="details-id">#${req.id}</span>
+            <span class="details-id">#${escapeHtml(req.id)}</span>
           </div>
-          <div>
+          <div data-testid="tech-detail-status">
             ${renderStatusBadge(req.status)}
           </div>
         </div>
 
-        ${isEmergency ? `
+        ${
+          isEmergency
+            ? `
           <div class="emergency-banner-strip">
-            <span class="banner-icon">🚨</span>
+            <span class="banner-icon">${ICONS.alertTriangle}</span>
             <div class="banner-text">
               <strong>Emergency Work Order</strong>
-              <span class="banner-sub">${req.emergencyHoursRemaining || '4-Hour Target SLA'}</span>
+              <span class="banner-sub">${escapeHtml(req.emergencyHoursRemaining || "4-Hour Target SLA")}</span>
             </div>
           </div>
-        ` : ''}
+        `
+            : ""
+        }
 
-        <!-- Resident Location & Contact -->
         <div class="details-card">
-          <span class="card-section-label">Apartment & Resident</span>
+          <span class="card-section-label">Apartment &amp; Resident Location</span>
           <div class="resident-contact-row">
             <div>
-              <h2 class="tech-flat-num">Flat ${req.flat}</h2>
-              <p class="text-secondary">${req.tower} · ${req.residentName}</p>
+              <h2 class="tech-flat-num">Flat ${escapeHtml(req.flat)}</h2>
+              <p class="text-secondary">${escapeHtml(req.tower)} · ${escapeHtml(req.residentName)}</p>
             </div>
-            <a href="tel:${req.residentPhone || '+919820114204'}" class="btn btn-secondary btn-sm">
-              Call Resident
+            <a href="tel:${escapeHtml(req.residentPhone || "+919820114204")}" class="btn btn-secondary btn-sm">
+              ${ICONS.phone}
+              <span>Call Resident</span>
             </a>
           </div>
         </div>
 
-        <!-- Issue Details -->
         <div class="details-card">
           <div class="details-meta-line">
-            <span class="cat-pill">${getCategoryIcon(req.category)} ${req.category}</span>
-            <span class="priority-pill ${isEmergency ? 'pill-emergency' : 'pill-normal'}">${req.priority}</span>
+            <span class="cat-pill">${getCategoryIcon(req.category)} ${escapeHtml(req.category)}</span>
+            <span class="priority-pill ${isEmergency ? "pill-emergency" : "pill-normal"}">${escapeHtml(req.priority)}</span>
           </div>
-          <h1 class="details-title">${req.title}</h1>
-          <p class="details-desc">${req.description || 'No description provided.'}</p>
+          <h1 class="details-title">${escapeHtml(req.title)}</h1>
+          <p class="details-desc">${escapeHtml(req.description || "No description provided.")}</p>
 
-          ${req.photoUrl ? `
+          ${
+            req.photoUrl
+              ? `
             <div class="details-photo-box">
               <span class="photo-box-label">Resident Attached Photo:</span>
-              <img src="${req.photoUrl}" alt="Photo" class="details-photo-img" />
+              <img src="${req.photoUrl}" alt="Resident attachment" class="details-photo-img" />
             </div>
-          ` : ''}
+          `
+              : ""
+          }
 
           <div class="details-timestamp-info">
-            <span>Reported: ${req.createdAt}</span>
-            <span>Target: ${req.targetDeadline}</span>
+            <span>Reported: ${escapeHtml(req.createdAt)}</span>
+            <span>Target: ${escapeHtml(req.targetDeadline)}</span>
           </div>
         </div>
 
-        <!-- Timeline Progress -->
         <div class="details-card">
           <h3 class="card-section-label">Job Timeline</h3>
           <div class="timeline-container">
-            ${req.timeline.map((step, idx) => {
-              const isStepDone = Boolean(step.done || req.status === "Closed");
-              const isStepCurrent = Boolean(step.current && req.status !== "Closed");
-              return `
-                <div class="timeline-step ${isStepDone ? 'step-done' : ''} ${isStepCurrent ? 'step-current' : ''}">
+            ${req.timeline
+              .map((step, idx) => {
+                const isStepDone = Boolean(step.done || req.status === "Closed");
+                const isStepCurrent = Boolean(step.current && req.status !== "Closed");
+                return `
+                <div class="timeline-step ${isStepDone ? "step-done" : ""} ${isStepCurrent ? "step-current" : ""}">
                   <div class="timeline-marker">
                     <div class="marker-circle">
-                      ${isStepDone ? ICONS.check : (isStepCurrent ? '<span class="pulse-dot"></span>' : '')}
+                      ${isStepDone ? ICONS.check : isStepCurrent ? '<span class="pulse-dot"></span>' : ""}
                     </div>
-                    ${idx < req.timeline.length - 1 ? '<div class="timeline-line"></div>' : ''}
+                    ${idx < req.timeline.length - 1 ? '<div class="timeline-line"></div>' : ""}
                   </div>
                   <div class="timeline-content">
-                    <strong class="timeline-step-title">${step.title}</strong>
-                    <span class="timeline-step-time">${step.time || 'Pending'}</span>
+                    <strong class="timeline-step-title">${escapeHtml(step.title)}</strong>
+                    <span class="timeline-step-time">${escapeHtml(step.time || "Pending")}</span>
                   </div>
                 </div>
               `;
-            }).join("")}
+              })
+              .join("")}
           </div>
         </div>
 
-        <!-- Interactive Technician Action Controls -->
-        <div class="tech-action-footer">
-          ${actionButtonHtml}
+        <div class="details-card tech-action-card">
+          <h3 class="card-section-label">Status Controls</h3>
+          <div class="tech-action-footer">
+            ${actionButtonHtml}
+          </div>
         </div>
       </div>
     `;
 
-    // Back button
     const backBtn = container.querySelector("#btn-tech-back");
     if (backBtn) {
       backBtn.addEventListener("click", () => AppNavigation.navigateTo("tech-home"));
     }
 
-    // Accept Request Button
     const acceptBtn = container.querySelector("#btn-tech-accept");
     if (acceptBtn) {
       acceptBtn.addEventListener("click", () => {
         FixMyFlatState.updateRequestStatus(req.id, "Accepted");
-        showToast("Request accepted", "info");
+        showToast(`Request #${req.id} accepted`, "success");
         this.renderDetails(container, req.id);
       });
     }
 
-    // Start Work Button
     const startBtn = container.querySelector("#btn-tech-start");
     if (startBtn) {
       startBtn.addEventListener("click", () => {
         FixMyFlatState.updateRequestStatus(req.id, "In Progress");
-        showToast("Work started on site", "info");
+        showToast(`Work started on #${req.id} (In Progress)`, "success");
         this.renderDetails(container, req.id);
       });
     }
 
-    // Complete Work Button
     const completeBtn = container.querySelector("#btn-tech-complete");
     if (completeBtn) {
       completeBtn.addEventListener("click", () => {
         openModal({
           title: "Complete Maintenance Job",
           contentHtml: `
-            <p>Confirm that work for <strong>#${req.id} (${req.title})</strong> in <strong>Flat ${req.flat}</strong> is completed and tested?</p>
-            <p class="text-secondary mt-2">The request is now awaiting Facility Manager closure. The resident can rate the service after official closure.</p>
+            <p>Confirm that work for <strong>#${escapeHtml(req.id)} (${escapeHtml(req.title)})</strong> in <strong>Flat ${escapeHtml(req.flat)}</strong> is completed and verified?</p>
+            <p class="text-secondary mt-2">The request status will update to <strong>Completed</strong> and await Facility Manager closure.</p>
           `,
           buttons: [
-            { label: "Cancel", className: "btn-secondary" },
+            { label: "Cancel", className: "btn-secondary", id: "btn-cancel-complete" },
             {
               label: "Mark as Completed",
               className: "btn-primary",
+              id: "btn-confirm-complete",
+              testId: "confirm-complete-btn",
               onClick: () => {
                 FixMyFlatState.updateRequestStatus(req.id, "Completed");
-                showToast("Job marked as completed ✓", "success");
+                showToast(`Request #${req.id} marked as Completed`, "success");
                 this.renderDetails(container, req.id);
                 return true;
               }
@@ -348,27 +437,24 @@ const TechnicianModule = {
    */
   renderAssigned(container) {
     const user = FixMyFlatState.currentUser;
-    const allRequests = FixMyFlatState.getRequests();
-    const assigned = allRequests.filter(r => 
-      (r.technicianId === user.id || r.technicianName === user.name) && 
-      r.status !== "Closed"
-    );
+    const assigned = this.getTechnicianRequests(user).filter((r) => r.status !== "Closed");
 
     container.innerHTML = `
       <section class="tech-assigned-screen animate-fade-in">
         <header class="screen-header">
-          <h1 class="screen-title">Assigned Requests</h1>
-          <p class="screen-subtitle">Active maintenance jobs assigned to your queue</p>
+          <h1 class="screen-title">Assigned Jobs</h1>
+          <p class="screen-subtitle">Active maintenance work orders assigned to your queue</p>
         </header>
 
         <div class="requests-list mt-4">
-          ${assigned.length > 0 
-            ? assigned.map(r => this.renderTechRequestCard(r)).join("")
-            : `
+          ${
+            assigned.length > 0
+              ? assigned.map((r) => this.renderTechRequestCard(r)).join("")
+              : `
               <div class="empty-state-card">
                 <div class="empty-icon">${ICONS.check}</div>
                 <h3 class="empty-title">No assigned requests</h3>
-                <p class="empty-text">Your queue is currently clear.</p>
+                <p class="empty-text">Your work queue is currently clear.</p>
               </div>
             `
           }
@@ -376,12 +462,7 @@ const TechnicianModule = {
       </section>
     `;
 
-    container.querySelectorAll(".request-card").forEach(card => {
-      card.addEventListener("click", () => {
-        const reqId = card.getAttribute("data-request-id");
-        AppNavigation.navigateTo("tech-details", { requestId: reqId });
-      });
-    });
+    this.bindTechCardEvents(container);
   },
 
   /**
@@ -389,51 +470,58 @@ const TechnicianModule = {
    */
   renderHistory(container) {
     const user = FixMyFlatState.currentUser;
-    const allRequests = FixMyFlatState.getRequests();
-    const history = allRequests.filter(r => 
-      (r.technicianId === user.id || r.technicianName === user.name) && 
-      (r.status === "Completed" || r.status === "Closed")
+    const history = this.getTechnicianRequests(user).filter(
+      (r) => r.status === "Completed" || r.status === "Closed"
     );
 
     container.innerHTML = `
       <section class="tech-history-screen animate-fade-in">
         <header class="screen-header">
           <h1 class="screen-title">Work History</h1>
-          <p class="screen-subtitle">Past completed repairs and resident reviews</p>
+          <p class="screen-subtitle">Completed repairs and resident feedback</p>
         </header>
 
         <div class="requests-list mt-4">
-          ${history.length > 0 ? history.map(r => `
-            <div class="history-item-card" data-request-id="${r.id}">
+          ${
+            history.length > 0
+              ? history
+                  .map(
+                    (r) => `
+            <div class="history-item-card request-card" data-request-id="${escapeHtml(r.id)}" tabindex="0" role="button">
               <div class="card-header-row">
                 <div>
-                  <h3 class="card-title">${r.title}</h3>
-                  <p class="card-meta">Flat ${r.flat} · Completed</p>
+                  <h3 class="card-title">${escapeHtml(r.title)}</h3>
+                  <p class="card-meta">Flat ${escapeHtml(r.flat)} · #${escapeHtml(r.id)}</p>
                 </div>
                 ${renderStatusBadge(r.status)}
               </div>
-              ${r.rating ? `
+              ${
+                r.rating
+                  ? `
                 <div class="history-rating-row mt-2">
                   <div class="stars-static">${renderStarRating(r.rating, false)}</div>
-                  ${r.feedback ? `<p class="history-feedback-quote">"${r.feedback}"</p>` : ''}
+                  ${r.feedback ? `<p class="history-feedback-quote">"${escapeHtml(r.feedback)}"</p>` : ""}
                 </div>
-              ` : ''}
+              `
+                  : ""
+              }
             </div>
-          `).join("") : `
+          `
+                  )
+                  .join("")
+              : `
             <div class="empty-state-card">
-              <p>No completed jobs logged yet.</p>
+              <div class="empty-icon">${ICONS.requests}</div>
+              <h3 class="empty-title">No completed jobs yet</h3>
+              <p class="empty-text">Completed maintenance tasks will appear here.</p>
             </div>
-          `}
+          `
+          }
         </div>
       </section>
     `;
 
-    container.querySelectorAll(".history-item-card").forEach(card => {
-      card.addEventListener("click", () => {
-        const reqId = card.getAttribute("data-request-id");
-        AppNavigation.navigateTo("tech-details", { requestId: reqId });
-      });
-    });
+    this.bindTechCardEvents(container);
   },
 
   /**
@@ -441,6 +529,7 @@ const TechnicianModule = {
    */
   renderProfile(container) {
     const user = FixMyFlatState.currentUser;
+    const techRecord = FixMyFlatState.technicians.find((t) => t.id === user.id) || {};
     container.innerHTML = `
       <section class="tech-profile-screen animate-fade-in">
         <header class="screen-header">
@@ -448,19 +537,19 @@ const TechnicianModule = {
           <p class="screen-subtitle">Duty roster and technician credentials</p>
         </header>
 
-        <div class="profile-card">
+        <div class="profile-card mt-4">
           <div class="profile-avatar-row">
-            <div class="profile-avatar">${user.name.charAt(0)}</div>
+            <div class="profile-avatar">${escapeHtml(user.name.charAt(0))}</div>
             <div>
-              <h2 class="profile-name">${user.name}</h2>
-              <span class="badge-assigned">${user.specialty} Specialist</span>
+              <h2 class="profile-name">${escapeHtml(user.name)}</h2>
+              <span class="badge-assigned status-badge">${escapeHtml(user.specialty)} Specialist</span>
             </div>
           </div>
 
           <div class="profile-details-list">
             <div class="profile-row">
               <span class="p-label">Technician ID</span>
-              <span class="p-val font-semibold">${user.id}</span>
+              <span class="p-val font-semibold">${escapeHtml(user.id)}</span>
             </div>
             <div class="profile-row">
               <span class="p-label">Duty Shift</span>
@@ -468,18 +557,18 @@ const TechnicianModule = {
             </div>
             <div class="profile-row">
               <span class="p-label">Direct Contact</span>
-              <span class="p-val">${user.phone}</span>
+              <span class="p-val">${escapeHtml(user.phone)}</span>
             </div>
             <div class="profile-row">
               <span class="p-label">Average Rating</span>
-              <span class="p-val text-warning font-semibold">★ 4.8 / 5.0 (142 ratings)</span>
+              <span class="p-val text-warning font-semibold">★ ${escapeHtml(techRecord.rating || "4.8")} / 5.0</span>
             </div>
           </div>
         </div>
 
         <div class="profile-card mt-4">
           <h3 class="card-section-label">Supervisor Escalation Desk</h3>
-          <p class="text-sm text-secondary mb-3">Facility Operations Control Desk for tool requisitions or parts:</p>
+          <p class="text-sm text-secondary mb-3">Facility Operations Control Desk for parts or escalations:</p>
           <div class="emergency-contact-box">
             <div>
               <strong>Facility Central Desk</strong>

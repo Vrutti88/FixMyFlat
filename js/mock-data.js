@@ -427,10 +427,10 @@ var TOWNSHIP_REPORT_DATA = {
   onTimeResolutionRate: "94%",
   residentRating: 4.4,
   categoryBreakdown: [
-    { category: "Plumbing", count: 546, percentage: 42, icon: "droplet", color: "#6F8F72" },
-    { category: "Electrical", count: 364, percentage: 28, icon: "zap", color: "#D99A3D" },
-    { category: "Lifts", count: 234, percentage: 18, icon: "elevator", color: "#5B7B88" },
-    { category: "Housekeeping", count: 156, percentage: 12, icon: "sparkle", color: "#6E6B8A" }
+    { category: "Plumbing", count: 546, percentage: 42, icon: "droplet", color: "#1D6F72" },
+    { category: "Electrical", count: 364, percentage: 28, icon: "zap", color: "#D97706" },
+    { category: "Lifts", count: 234, percentage: 18, icon: "elevator", color: "#1B365D" },
+    { category: "Housekeeping", count: 156, percentage: 12, icon: "sparkle", color: "#64748B" }
   ],
   weeklyClosureTrend: [
     { week: "Week 1", days: 1.9 },
