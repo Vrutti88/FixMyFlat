@@ -189,5 +189,16 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // Categories & Township Analytics (Admin-seeded read-only reference data)
+    match /categories/{catId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /analytics/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
   }
 }

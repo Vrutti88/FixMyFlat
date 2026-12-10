@@ -41,8 +41,10 @@ function loadMockData() {
   return {
     residents: sandbox.INITIAL_RESIDENTS || [],
     technicians: sandbox.INITIAL_TECHNICIANS || [],
+    categories: sandbox.INITIAL_CATEGORIES || [],
     requests: sandbox.INITIAL_REQUESTS || [],
-    notifications: sandbox.INITIAL_NOTIFICATIONS || []
+    notifications: sandbox.INITIAL_NOTIFICATIONS || [],
+    townshipReport: sandbox.TOWNSHIP_REPORT_DATA || null
   };
 }
 
@@ -90,6 +92,9 @@ async function ensureUserWithRole(auth, db, seedPassword, spec) {
 
   if (spec.flat) profile.flat = spec.flat;
   if (spec.tower) profile.tower = spec.tower;
+  if (spec.floor) profile.floor = spec.floor;
+  if (spec.since) profile.since = spec.since;
+  if (spec.residentCode) profile.residentCode = spec.residentCode;
   if (spec.specialty) profile.specialty = spec.specialty;
   if (spec.department) profile.department = spec.department;
   if (spec.designation) profile.designation = spec.designation;
@@ -127,7 +132,7 @@ async function main() {
   const db = admin.firestore();
   const mock = loadMockData();
 
-  console.log("1/4 Provisioning Resident, Manager, Technician, and Committee accounts...");
+  console.log("1/5 Provisioning Resident, Manager, Technician, and Committee accounts...");
   const residentByName = {};
   for (const res of mock.residents) {
     const profile = await ensureUserWithRole(auth, db, seedPassword, {
@@ -137,7 +142,10 @@ async function main() {
       roleKey: "resident",
       phone: res.phone,
       flat: res.flat,
-      tower: res.tower
+      tower: res.tower,
+      floor: res.floor,
+      since: res.since,
+      residentCode: res.id
     });
     residentByName[res.name] = profile.uid;
   }
@@ -170,7 +178,7 @@ async function main() {
     "TECH-5": "deepak.joshi@greenwoodpalms.org"
   };
 
-  console.log("2/4 Seeding Technicians collection & Technician Auth accounts...");
+  console.log("2/5 Seeding Technicians collection & Technician Auth accounts...");
   const techUidById = {};
   for (const tech of mock.technicians) {
     const email = techEmailMap[tech.id] || `${tech.id.toLowerCase()}@greenwoodpalms.org`;
@@ -198,7 +206,7 @@ async function main() {
       );
   }
 
-  console.log("3/4 Seeding Maintenance Requests collection (Spark-compliant, no Base64 photos)...");
+  console.log("3/5 Seeding Maintenance Requests collection (Spark-compliant, no Base64 photos)...");
   for (const req of mock.requests) {
     const residentUid = residentByName[req.residentName] || primaryResidentUid;
     const technicianUid = req.technicianId ? techUidById[req.technicianId] || null : null;
@@ -214,7 +222,7 @@ async function main() {
     await db.collection("requests").doc(req.id).set(payload, { merge: true });
   }
 
-  console.log("4/4 Seeding Notifications collection...");
+  console.log("4/5 Seeding Notifications collection...");
   for (let i = 0; i < mock.notifications.length; i += 1) {
     const notif = mock.notifications[i];
     await db
@@ -232,12 +240,22 @@ async function main() {
       );
   }
 
+  console.log("5/5 Seeding Categories & Township Report collections...");
+  for (const cat of mock.categories) {
+    await db.collection("categories").doc(cat.id).set(cat, { merge: true });
+  }
+  if (mock.townshipReport) {
+    await db.collection("analytics").doc("township_oct_2026").set(mock.townshipReport, { merge: true });
+  }
+
   console.log("\nMock data seeded successfully into Cloud Firestore!");
   console.log(`- Residents provisioned : ${mock.residents.length} (e.g., vrutti.patil@greenwoodpalms.org)`);
   console.log(`- Manager provisioned   : manager@greenwoodpalms.org`);
   console.log(`- Technicians seeded    : ${mock.technicians.length} (e.g., rahul.verma@greenwoodpalms.org)`);
+  console.log(`- Categories seeded     : ${mock.categories.length}`);
   console.log(`- Requests seeded       : ${mock.requests.length} (FMF-1032 to FMF-1048)`);
   console.log(`- Notifications seeded  : ${mock.notifications.length}`);
+  console.log(`- Township report       : ${mock.townshipReport ? "analytics/township_oct_2026" : "skipped"}`);
 }
 
 main().catch((err) => {
