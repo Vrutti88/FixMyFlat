@@ -50,6 +50,16 @@
     callbacks: {},
     seedingCollections: new Set(),
     isSigningUp: false,
+    cloudRequestsLoaded: false,
+    cloudTechsLoaded: false,
+
+    trackWriteStart() {
+      window.__fmfPendingWrites = (window.__fmfPendingWrites || 0) + 1;
+    },
+
+    trackWriteEnd() {
+      window.__fmfPendingWrites = Math.max(0, (window.__fmfPendingWrites || 1) - 1);
+    },
 
     init(callbacks = {}) {
       if (this.initialized) return;
@@ -115,6 +125,9 @@
     },
 
     detachFirestoreListeners() {
+      this.cloudRequestsLoaded = false;
+      this.cloudTechsLoaded = false;
+      window.__fmfCloudReady = false;
       this.unsubscribers.forEach((unsub) => {
         try {
           if (typeof unsub === "function") unsub();
@@ -139,6 +152,8 @@
             }
             const list = [];
             snap.forEach((doc) => list.push(doc.data()));
+            this.cloudRequestsLoaded = true;
+            window.__fmfCloudReady = this.cloudRequestsLoaded && this.cloudTechsLoaded;
             if (typeof this.callbacks.onRequests === "function") {
               this.callbacks.onRequests(list);
             }
@@ -154,6 +169,8 @@
           }
           const list = [];
           snap.forEach((doc) => list.push(doc.data()));
+          this.cloudTechsLoaded = true;
+          window.__fmfCloudReady = this.cloudRequestsLoaded && this.cloudTechsLoaded;
           if (typeof this.callbacks.onTechnicians === "function") {
             this.callbacks.onTechnicians(list);
           }
@@ -332,24 +349,31 @@
 
     async upsertRequest(req) {
       if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !req || !req.id) return;
+      this.trackWriteStart();
       try {
         await this.db.collection("requests").doc(String(req.id)).set(sanitizeDoc(req), { merge: true });
       } catch (err) {
         console.warn("Firestore upsertRequest failed:", err);
+      } finally {
+        this.trackWriteEnd();
       }
     },
 
     async upsertTechnician(tech) {
       if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !tech || !tech.id) return;
+      this.trackWriteStart();
       try {
         await this.db.collection("technicians").doc(String(tech.id)).set(sanitizeDoc(tech), { merge: true });
       } catch (err) {
         console.warn("Firestore upsertTechnician failed:", err);
+      } finally {
+        this.trackWriteEnd();
       }
     },
 
     async addNotification(notif) {
       if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !notif || !notif.id) return;
+      this.trackWriteStart();
       try {
         const payload = sanitizeDoc({
           createdTimestamp: Date.now(),
@@ -358,11 +382,14 @@
         await this.db.collection("notifications").doc(String(notif.id)).set(payload);
       } catch (err) {
         console.warn("Firestore addNotification failed:", err);
+      } finally {
+        this.trackWriteEnd();
       }
     },
 
     async markAllNotificationsRead(notifs) {
       if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !Array.isArray(notifs)) return;
+      this.trackWriteStart();
       try {
         const batch = this.db.batch();
         notifs.forEach((n) => {
@@ -374,6 +401,8 @@
         await batch.commit();
       } catch (err) {
         console.warn("Firestore markAllNotificationsRead failed:", err);
+      } finally {
+        this.trackWriteEnd();
       }
     },
 
