@@ -363,6 +363,11 @@ class StateManager {
     if (!profile || !this.isSupportedRole(profile.roleKey)) {
       throw new Error("Account role is missing or unsupported.");
     }
+    const sameUser = Boolean(
+      this.currentUser &&
+        this.currentUser.uid === profile.uid &&
+        this.currentUser.roleKey === profile.roleKey
+    );
     if (!this.currentUser || this.currentUser.uid !== profile.uid) {
       if (this.isCloudMode()) {
         this.requests = [];
@@ -372,7 +377,9 @@ class StateManager {
     }
     this.currentUser = profile;
     this.saveUser();
-    this.notify("USER_CHANGED", this.currentUser);
+    if (!sameUser) {
+      this.notify("USER_CHANGED", this.currentUser);
+    }
     return this.currentUser;
   }
 
@@ -384,6 +391,11 @@ class StateManager {
     if (!profile || !this.isSupportedRole(profile.roleKey)) {
       throw new Error("Unable to create account with selected role.");
     }
+    const sameUser = Boolean(
+      this.currentUser &&
+        this.currentUser.uid === profile.uid &&
+        this.currentUser.roleKey === profile.roleKey
+    );
     if (this.isCloudMode()) {
       this.requests = [];
       this.technicians = [];
@@ -405,7 +417,9 @@ class StateManager {
     }
     this.currentUser = profile;
     this.saveUser();
-    this.notify("USER_CHANGED", this.currentUser);
+    if (!sameUser) {
+      this.notify("USER_CHANGED", this.currentUser);
+    }
     return this.currentUser;
   }
 
