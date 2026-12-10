@@ -33,7 +33,7 @@
       case "auth/operation-not-allowed":
         return "Email/Password sign-in is disabled. Enable Email/Password in Firebase Console -> Authentication -> Sign-in method.";
       case "auth/unauthorized-domain":
-        return "This domain is not authorized. Add fixmyflat-software.vercel.app in Firebase Console -> Authentication -> Settings -> Authorized domains.";
+        return "This domain is not authorized. Add your app domain in Firebase Console -> Authentication -> Settings -> Authorized domains.";
       case "permission-denied":
         return "Firestore permission denied. Verify your Cloud Firestore security rules.";
       default:

@@ -321,20 +321,18 @@ Copy the template file and paste your Firebase Web App config from **Firebase Co
 cp js/firebase-config.example.js js/firebase-config.js
 ```
 
-### 2. Vercel Deployment Setup (Connected to GitHub)
-In **Vercel Dashboard -> Project Settings -> Environment Variables**, add:
-- `FIREBASE_API_KEY`
-- `FIREBASE_AUTH_DOMAIN`
-- `FIREBASE_PROJECT_ID`
-- `FIREBASE_STORAGE_BUCKET`
-- `FIREBASE_MESSAGING_SENDER_ID`
-- `FIREBASE_APP_ID`
-- `FIREBASE_MEASUREMENT_ID`
+### 2. Firebase Hosting Deployment (`https://fixmyflat-76a9a.web.app/`)
+[`firebase.json`](./firebase.json) and [`.firebaserc`](./.firebaserc) are configured for project `fixmyflat-76a9a`. Ensure your local gitignored [`js/firebase-config.js`](./js/firebase-config.js) contains your Firebase config, then deploy Hosting and Firestore rules:
 
-During deployment, [`vercel.json`](./vercel.json) runs [`scripts/generate-firebase-config.js`](./scripts/generate-firebase-config.js) to generate `js/firebase-config.js` from those environment variables at build time (or uses safe fallback placeholders if they are not configured yet).
+```bash
+firebase login
+firebase deploy --only hosting,firestore:rules
+```
+
+For CI/CD pipelines, [`scripts/generate-firebase-config.js`](./scripts/generate-firebase-config.js) can generate `js/firebase-config.js` from the environment variables listed in [`.env.example`](./.env.example).
 
 ### 3. Enable Authentication & Cloud Firestore in Firebase Console
 1. Go to **Build -> Authentication -> Sign-in method** and enable **Email/Password**.
 2. Go to **Build -> Firestore Database -> Create database** (Production or Test mode).
-3. Under **Firestore Rules**, paste the rules from [`firestore.rules`](./firestore.rules) and click **Publish**.
-4. Ensure your Vercel domain (`fixmyflat-software.vercel.app`) is added under **Authentication -> Settings -> Authorized domains**.
+3. Under **Firestore Rules**, paste or deploy the rules from [`firestore.rules`](./firestore.rules).
+4. Ensure **`fixmyflat-76a9a.web.app`** and **`fixmyflat-76a9a.firebaseapp.com`** are listed under **Authentication -> Settings -> Authorized domains**.

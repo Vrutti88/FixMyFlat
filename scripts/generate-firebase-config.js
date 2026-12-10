@@ -1,5 +1,5 @@
 /**
- * Generates js/firebase-config.js from environment variables during Vercel build
+ * Generates js/firebase-config.js from environment variables during CI/CD builds
  * (or writes safe fallback placeholders if env vars are not set yet),
  * so Firebase API keys never need to be committed to GitHub.
  */
@@ -33,7 +33,7 @@ const hasCloudEnv = Boolean(
     process.env.FIREBASE_APP_ID
 );
 
-if (!process.env.VERCEL && !hasCloudEnv && fs.existsSync(outFile)) {
+if (!process.env.CI && !hasCloudEnv && fs.existsSync(outFile)) {
   console.log("Keeping existing local js/firebase-config.js.");
   process.exit(0);
 }
@@ -68,5 +68,5 @@ fs.writeFileSync(outFile, content, "utf8");
 console.log(
   hasCloudEnv
     ? `Generated js/firebase-config.js from environment variables for project: ${config.projectId}`
-    : "Generated js/firebase-config.js with fallback placeholders (set FIREBASE_* env vars in Vercel for Cloud mode)."
+    : "Generated js/firebase-config.js with fallback placeholders (set FIREBASE_* env vars for Cloud mode)."
 );

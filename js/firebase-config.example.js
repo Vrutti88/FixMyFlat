@@ -1,7 +1,7 @@
 /**
  * FixMyFlat - Firebase Configuration Template
- * Copy this file to js/firebase-config.js for local development (gitignored).
- * On Vercel, js/firebase-config.js is generated at build time from Environment Variables.
+ * Copy this file to js/firebase-config.js for local development and Firebase Hosting deploy (gitignored).
+ * In CI/CD, js/firebase-config.js can also be generated via scripts/generate-firebase-config.js.
  */
 
 window.FIREBASE_CONFIG = {
