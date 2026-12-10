@@ -1,17 +1,23 @@
 /**
  * FixMyFlat - Firebase Authentication & Cloud Firestore Service
- * Handles real-time database sync + Auth when Firebase is configured,
- * with a clean localStorage account fallback when API keys are placeholders.
+ * Handles real-time scoped database sync, trusted Custom Claims role resolution,
+ * safe retries, error propagation, and clean listener lifecycle management.
  */
 
 (function () {
   const LOCAL_ACCOUNTS_KEY = "fixmyflat_local_accounts_v1";
+  const ROLE_TITLES = {
+    resident: "Resident",
+    manager: "Facility Manager",
+    technician: "Technician",
+    committee: "Managing Committee"
+  };
 
   function sanitizeDoc(obj) {
     return JSON.parse(JSON.stringify(obj));
   }
 
-  function mapAuthError(err) {
+  function mapFirebaseError(err) {
     const code = (err && err.code) || "";
     switch (code) {
       case "auth/invalid-email":
@@ -31,14 +37,35 @@
       case "auth/network-request-failed":
         return "Network error while contacting Firebase. Check your internet connection.";
       case "auth/operation-not-allowed":
-        return "Email/Password sign-in is disabled. Enable Email/Password in Firebase Console -> Authentication -> Sign-in method.";
+        return "Email/Password sign-in is disabled in Firebase Console.";
       case "auth/unauthorized-domain":
-        return "This domain is not authorized. Add your app domain in Firebase Console -> Authentication -> Settings -> Authorized domains.";
+        return "This domain is not authorized in Firebase Console -> Authentication -> Authorized domains.";
       case "permission-denied":
-        return "Firestore permission denied. Verify your Cloud Firestore security rules.";
+        return "Permission denied by Firestore security rules. You are not authorized for this action.";
+      case "unavailable":
+      case "deadline-exceeded":
+        return "Cloud Firestore is temporarily unreachable. Please check your connection and retry.";
       default:
-        return (err && err.message) || "Authentication failed. Please try again.";
+        return (err && err.message) || "Cloud operation failed. Please try again.";
     }
+  }
+
+  async function withRetry(operation, retries = 2) {
+    let lastError;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await operation();
+      } catch (err) {
+        lastError = err;
+        const code = (err && err.code) || "";
+        const isTransient = code === "unavailable" || code === "deadline-exceeded";
+        if (!isTransient || attempt === retries) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+      }
+    }
+    throw lastError;
   }
 
   const FirebaseBackend = {
@@ -47,8 +74,8 @@
     auth: null,
     db: null,
     unsubscribers: [],
+    activeListenerUid: null,
     callbacks: {},
-    seedingCollections: new Set(),
     isSigningUp: false,
     cloudRequestsLoaded: false,
     cloudTechsLoaded: false,
@@ -66,10 +93,26 @@
       this.callbacks = callbacks;
       this.isCloudEnabled = typeof window.isFirebaseConfigured === "function" && window.isFirebaseConfigured();
 
+      if (typeof window !== "undefined") {
+        window.addEventListener("online", () => {
+          if (typeof this.callbacks.onSyncState === "function") {
+            this.callbacks.onSyncState(this.isCloudEnabled ? "cloud" : "fallback");
+          }
+        });
+        window.addEventListener("offline", () => {
+          if (typeof this.callbacks.onSyncState === "function") {
+            this.callbacks.onSyncState("offline");
+          }
+        });
+      }
+
       if (!this.isCloudEnabled) {
         this.ensureDefaultLocalAccounts();
         this.initialized = true;
-        console.info("FixMyFlat Backend: Running in Local Demo Fallback Mode (set credentials in js/firebase-config.js for Firebase Cloud).");
+        if (typeof this.callbacks.onSyncState === "function") {
+          this.callbacks.onSyncState("fallback");
+        }
+        console.info("FixMyFlat Backend: Running in Local Demo Fallback Mode.");
         return;
       }
 
@@ -84,6 +127,7 @@
         } catch (analyticsErr) {
           console.warn("Firebase Analytics skipped:", analyticsErr);
         }
+
         this.auth = firebase.auth();
         this.db = firebase.firestore();
 
@@ -105,28 +149,35 @@
             if (typeof this.callbacks.onAuthProfile === "function") {
               this.callbacks.onAuthProfile(profile);
             }
-            this.attachFirestoreListeners();
+            this.attachFirestoreListeners(profile);
           } catch (err) {
             console.error("Failed loading user profile from Firestore:", err);
             if (typeof this.callbacks.onError === "function") {
-              this.callbacks.onError(mapAuthError(err));
+              this.callbacks.onError(mapFirebaseError(err));
             }
           }
         });
 
         this.initialized = true;
+        if (typeof this.callbacks.onSyncState === "function") {
+          this.callbacks.onSyncState(navigator.onLine ? "cloud" : "offline");
+        }
         console.info("FixMyFlat Backend: Connected to Firebase Auth & Cloud Firestore.");
       } catch (err) {
         console.error("Firebase initialization failed, falling back to local mode:", err);
         this.isCloudEnabled = false;
         this.ensureDefaultLocalAccounts();
         this.initialized = true;
+        if (typeof this.callbacks.onSyncState === "function") {
+          this.callbacks.onSyncState("fallback");
+        }
       }
     },
 
     detachFirestoreListeners() {
       this.cloudRequestsLoaded = false;
       this.cloudTechsLoaded = false;
+      this.activeListenerUid = null;
       window.__fmfCloudReady = false;
       this.unsubscribers.forEach((unsub) => {
         try {
@@ -138,35 +189,56 @@
       this.unsubscribers = [];
     },
 
-    attachFirestoreListeners() {
-      if (!this.db || this.unsubscribers.length > 0) return;
+    attachFirestoreListeners(profile) {
+      if (!this.db || !profile || !profile.uid) return;
+      if (this.unsubscribers.length > 0 && this.activeListenerUid === profile.uid) {
+        return;
+      }
+      this.detachFirestoreListeners();
+      this.activeListenerUid = profile.uid;
 
-      const unsubReq = this.db
-        .collection("requests")
-        .orderBy("createdTimestamp", "desc")
-        .onSnapshot(
-          (snap) => {
-            if (snap.empty && !this.seedingCollections.has("requests")) {
-              this.seedCollection("requests", INITIAL_REQUESTS);
-              return;
-            }
-            const list = [];
-            snap.forEach((doc) => list.push(doc.data()));
-            this.cloudRequestsLoaded = true;
-            window.__fmfCloudReady = this.cloudRequestsLoaded && this.cloudTechsLoaded;
-            if (typeof this.callbacks.onRequests === "function") {
-              this.callbacks.onRequests(list);
-            }
-          },
-          (err) => console.warn("Firestore requests listener error:", err)
-        );
+      const roleKey = profile.roleKey || "resident";
+      let reqQuery;
+      if (roleKey === "manager" || roleKey === "committee") {
+        reqQuery = this.db.collection("requests");
+      } else if (roleKey === "technician") {
+        reqQuery = this.db.collection("requests").where("technicianUid", "==", profile.uid);
+      } else {
+        reqQuery = this.db.collection("requests").where("residentUid", "==", profile.uid);
+      }
 
-      const unsubTech = this.db.collection("technicians").onSnapshot(
-        (snap) => {
-          if (snap.empty && !this.seedingCollections.has("technicians")) {
-            this.seedCollection("technicians", INITIAL_TECHNICIANS);
-            return;
-          }
+      const handleSnapshotError = (label) => (err) => {
+        console.warn(`Firestore ${label} listener error:`, err);
+        if (typeof this.callbacks.onSyncState === "function") {
+          this.callbacks.onSyncState(navigator.onLine ? "cache" : "offline");
+        }
+        if (typeof this.callbacks.onError === "function") {
+          this.callbacks.onError(mapFirebaseError(err));
+        }
+      };
+
+      const unsubReq = reqQuery.onSnapshot((snap) => {
+        const list = [];
+        snap.forEach((doc) => list.push(doc.data()));
+        list.sort((a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0));
+        this.cloudRequestsLoaded = true;
+        window.__fmfCloudReady = this.cloudRequestsLoaded && this.cloudTechsLoaded;
+        if (typeof this.callbacks.onSyncState === "function") {
+          this.callbacks.onSyncState(snap.metadata && snap.metadata.fromCache ? "cache" : "cloud");
+        }
+        if (typeof this.callbacks.onRequests === "function") {
+          this.callbacks.onRequests(list, snap.metadata && snap.metadata.fromCache ? "cache" : "cloud");
+        }
+      }, handleSnapshotError("requests"));
+      this.unsubscribers.push(unsubReq);
+
+      if (roleKey === "manager" || roleKey === "committee" || roleKey === "technician") {
+        const techQuery =
+          roleKey === "technician"
+            ? this.db.collection("technicians").where("uid", "==", profile.uid)
+            : this.db.collection("technicians");
+
+        const unsubTech = techQuery.onSnapshot((snap) => {
           const list = [];
           snap.forEach((doc) => list.push(doc.data()));
           this.cloudTechsLoaded = true;
@@ -174,71 +246,37 @@
           if (typeof this.callbacks.onTechnicians === "function") {
             this.callbacks.onTechnicians(list);
           }
-        },
-        (err) => console.warn("Firestore technicians listener error:", err)
-      );
-
-      const unsubNotif = this.db
-        .collection("notifications")
-        .orderBy("createdTimestamp", "desc")
-        .limit(50)
-        .onSnapshot(
-          (snap) => {
-            if (snap.empty && !this.seedingCollections.has("notifications")) {
-              const seededNotifs = (INITIAL_NOTIFICATIONS || []).map((n, idx) => ({
-                ...n,
-                createdTimestamp: Date.now() - idx * 60000
-              }));
-              this.seedCollection("notifications", seededNotifs);
-              return;
-            }
-            const list = [];
-            snap.forEach((doc) => list.push(doc.data()));
-            if (typeof this.callbacks.onNotifications === "function") {
-              this.callbacks.onNotifications(list);
-            }
-          },
-          (err) => console.warn("Firestore notifications listener error:", err)
-        );
-
-      this.unsubscribers.push(unsubReq, unsubTech, unsubNotif);
-    },
-
-    async seedCollection(collectionName, items) {
-      if (!this.db || !Array.isArray(items) || items.length === 0) return;
-      this.seedingCollections.add(collectionName);
-      try {
-        const batch = this.db.batch();
-        items.forEach((item) => {
-          if (item && item.id) {
-            const ref = this.db.collection(collectionName).doc(String(item.id));
-            batch.set(ref, sanitizeDoc(item));
-          }
-        });
-        await batch.commit();
-      } catch (err) {
-        console.warn(`Unable to seed ${collectionName} in Firestore:`, err);
+        }, handleSnapshotError("technicians"));
+        this.unsubscribers.push(unsubTech);
+      } else {
+        this.cloudTechsLoaded = true;
+        window.__fmfCloudReady = this.cloudRequestsLoaded && this.cloudTechsLoaded;
       }
+
+      const notifQuery =
+        roleKey === "manager"
+          ? this.db.collection("notifications").where("recipientRole", "==", "manager")
+          : this.db.collection("notifications").where("recipientUid", "==", profile.uid);
+
+      const unsubNotif = notifQuery.onSnapshot((snap) => {
+        const list = [];
+        snap.forEach((doc) => list.push(doc.data()));
+        list.sort((a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0));
+        if (typeof this.callbacks.onNotifications === "function") {
+          this.callbacks.onNotifications(list.slice(0, 50));
+        }
+      }, handleSnapshotError("notifications"));
+      this.unsubscribers.push(unsubNotif);
     },
 
     buildProfileFromRole({ uid, name, email, roleKey, flat, tower, specialty }) {
-      const safeRole = ["resident", "manager", "technician", "committee"].includes(roleKey)
-        ? roleKey
-        : "resident";
-
-      const roleTitles = {
-        resident: "Resident",
-        manager: "Facility Manager",
-        technician: "Technician",
-        committee: "Managing Committee"
-      };
-
+      const safeRole = Object.prototype.hasOwnProperty.call(ROLE_TITLES, roleKey) ? roleKey : "resident";
       const profile = {
         id: safeRole === "technician" ? `TECH-${String(uid || Date.now()).slice(0, 6).toUpperCase()}` : String(uid || `USR-${Date.now()}`),
         uid: String(uid || ""),
         name: (name || "FixMyFlat User").trim(),
         email: (email || "").trim().toLowerCase(),
-        role: roleTitles[safeRole],
+        role: ROLE_TITLES[safeRole],
         roleKey: safeRole,
         phone: "+91 98201 14204"
       };
@@ -257,20 +295,47 @@
       return profile;
     },
 
-    async fetchOrCreateUserProfile(fbUser) {
-      const userRef = this.db.collection("users").doc(fbUser.uid);
-      const snap = await userRef.get();
-      if (snap.exists) {
-        return snap.data();
+    async resolveTrustedRole(fbUser) {
+      try {
+        const tokenResult = await fbUser.getIdTokenResult();
+        const claimRole = tokenResult && tokenResult.claims ? String(tokenResult.claims.role || "").toLowerCase() : "";
+        if (Object.prototype.hasOwnProperty.call(ROLE_TITLES, claimRole)) {
+          return claimRole;
+        }
+      } catch (err) {
+        console.warn("Unable to read custom token claims, defaulting to resident:", err);
       }
+      return "resident";
+    },
+
+    async fetchOrCreateUserProfile(fbUser) {
+      const trustedRole = await this.resolveTrustedRole(fbUser);
+      const userRef = this.db.collection("users").doc(fbUser.uid);
+      const snap = await withRetry(() => userRef.get());
+
+      if (snap.exists) {
+        const stored = snap.data() || {};
+        return {
+          ...stored,
+          uid: fbUser.uid,
+          roleKey: trustedRole,
+          role: ROLE_TITLES[trustedRole]
+        };
+      }
+
+      // First-time browser creation only ever writes 'resident' role (never self-escalated)
       const fallbackProfile = this.buildProfileFromRole({
         uid: fbUser.uid,
         name: fbUser.displayName || (fbUser.email ? fbUser.email.split("@")[0] : "Resident User"),
         email: fbUser.email || "",
         roleKey: "resident"
       });
-      await userRef.set(sanitizeDoc({ ...fallbackProfile, createdTimestamp: Date.now() }));
-      return fallbackProfile;
+      await withRetry(() => userRef.set(sanitizeDoc({ ...fallbackProfile, createdTimestamp: Date.now() })));
+      return {
+        ...fallbackProfile,
+        roleKey: trustedRole,
+        role: ROLE_TITLES[trustedRole]
+      };
     },
 
     async signInWithEmail(email, password) {
@@ -281,11 +346,12 @@
 
       try {
         const cred = await this.auth.signInWithEmailAndPassword(cleanEmail, password);
+        await cred.user.getIdToken(true);
         const profile = await this.fetchOrCreateUserProfile(cred.user);
-        this.attachFirestoreListeners();
+        this.attachFirestoreListeners(profile);
         return profile;
       } catch (err) {
-        throw new Error(mapAuthError(err));
+        throw new Error(mapFirebaseError(err));
       }
     },
 
@@ -293,6 +359,13 @@
       const cleanEmail = String(email || "").trim().toLowerCase();
       if (!this.isCloudEnabled) {
         return this.localSignUp({ name, email: cleanEmail, password, roleKey, flat, tower, specialty });
+      }
+
+      // Enforce Spark/security restriction: public browser registration is Resident-only
+      if (roleKey && roleKey !== "resident") {
+        throw new Error(
+          "Elevated roles (Manager, Technician, Committee) cannot be self-registered. Please register as a Resident or contact an administrator."
+        );
       }
 
       this.isSigningUp = true;
@@ -306,35 +379,22 @@
           uid: cred.user.uid,
           name,
           email: cleanEmail,
-          roleKey,
+          roleKey: "resident",
           flat,
-          tower,
-          specialty
+          tower
         });
 
-        await this.db
-          .collection("users")
-          .doc(cred.user.uid)
-          .set(sanitizeDoc({ ...profile, createdTimestamp: Date.now() }));
+        await withRetry(() =>
+          this.db
+            .collection("users")
+            .doc(cred.user.uid)
+            .set(sanitizeDoc({ ...profile, createdTimestamp: Date.now() }))
+        );
 
-        if (profile.roleKey === "technician") {
-          const techRecord = {
-            id: profile.id,
-            name: profile.name,
-            specialty: profile.specialty || "General Maintenance",
-            phone: profile.phone,
-            activeTasks: 0,
-            completedTasks: 0,
-            rating: 5.0,
-            status: "Available"
-          };
-          await this.upsertTechnician(techRecord);
-        }
-
-        this.attachFirestoreListeners();
+        this.attachFirestoreListeners(profile);
         return profile;
       } catch (err) {
-        throw new Error(mapAuthError(err));
+        throw new Error(mapFirebaseError(err));
       } finally {
         this.isSigningUp = false;
       }
@@ -347,66 +407,96 @@
       }
     },
 
-    async upsertRequest(req) {
-      if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !req || !req.id) return;
+    async createRequestDoc(req) {
+      if (!this.isCloudEnabled) return;
+      if (!this.db || !this.auth || !this.auth.currentUser || !req || !req.id) {
+        throw new Error("You must be signed in to submit a maintenance request.");
+      }
       this.trackWriteStart();
       try {
-        await this.db.collection("requests").doc(String(req.id)).set(sanitizeDoc(req), { merge: true });
+        await withRetry(() =>
+          this.db.collection("requests").doc(String(req.id)).set(sanitizeDoc(req))
+        );
       } catch (err) {
-        console.warn("Firestore upsertRequest failed:", err);
+        throw new Error(mapFirebaseError(err));
+      } finally {
+        this.trackWriteEnd();
+      }
+    },
+
+    async updateRequestFields(requestId, updates) {
+      if (!this.isCloudEnabled) return;
+      if (!this.db || !this.auth || !this.auth.currentUser || !requestId) {
+        throw new Error("You must be signed in to update maintenance requests.");
+      }
+      this.trackWriteStart();
+      try {
+        await withRetry(() =>
+          this.db.collection("requests").doc(String(requestId)).update(sanitizeDoc(updates))
+        );
+      } catch (err) {
+        throw new Error(mapFirebaseError(err));
       } finally {
         this.trackWriteEnd();
       }
     },
 
     async upsertTechnician(tech) {
-      if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !tech || !tech.id) return;
+      if (!this.isCloudEnabled) return;
+      if (!this.db || !this.auth || !this.auth.currentUser || !tech || !tech.id) return;
       this.trackWriteStart();
       try {
-        await this.db.collection("technicians").doc(String(tech.id)).set(sanitizeDoc(tech), { merge: true });
+        await withRetry(() =>
+          this.db.collection("technicians").doc(String(tech.id)).set(sanitizeDoc(tech), { merge: true })
+        );
       } catch (err) {
-        console.warn("Firestore upsertTechnician failed:", err);
+        console.warn("Firestore upsertTechnician skipped/denied:", mapFirebaseError(err));
       } finally {
         this.trackWriteEnd();
       }
     },
 
     async addNotification(notif) {
-      if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !notif || !notif.id) return;
+      if (!this.isCloudEnabled) return;
+      if (!this.db || !this.auth || !this.auth.currentUser || !notif || !notif.id) return;
       this.trackWriteStart();
       try {
         const payload = sanitizeDoc({
           createdTimestamp: Date.now(),
           ...notif
         });
-        await this.db.collection("notifications").doc(String(notif.id)).set(payload);
+        await withRetry(() =>
+          this.db.collection("notifications").doc(String(notif.id)).set(payload)
+        );
       } catch (err) {
-        console.warn("Firestore addNotification failed:", err);
+        console.warn("Firestore addNotification failed:", mapFirebaseError(err));
       } finally {
         this.trackWriteEnd();
       }
     },
 
     async markAllNotificationsRead(notifs) {
-      if (!this.isCloudEnabled || !this.db || !this.auth || !this.auth.currentUser || !Array.isArray(notifs)) return;
+      if (!this.isCloudEnabled) return;
+      if (!this.db || !this.auth || !this.auth.currentUser || !Array.isArray(notifs)) return;
+      const unread = notifs.filter((n) => n && n.id && !n.read);
+      if (unread.length === 0) return;
+
       this.trackWriteStart();
       try {
         const batch = this.db.batch();
-        notifs.forEach((n) => {
-          if (n && n.id) {
-            const ref = this.db.collection("notifications").doc(String(n.id));
-            batch.set(ref, { read: true }, { merge: true });
-          }
+        unread.forEach((n) => {
+          const ref = this.db.collection("notifications").doc(String(n.id));
+          batch.update(ref, { read: true });
         });
-        await batch.commit();
+        await withRetry(() => batch.commit());
       } catch (err) {
-        console.warn("Firestore markAllNotificationsRead failed:", err);
+        throw new Error(mapFirebaseError(err));
       } finally {
         this.trackWriteEnd();
       }
     },
 
-    // --- Local Fallback Account Storage (used only until Firebase keys are configured) ---
+    // --- Local Fallback Account Storage (used ONLY when Firebase config is placeholders) ---
 
     readLocalAccounts() {
       try {

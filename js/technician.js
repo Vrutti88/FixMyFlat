@@ -387,19 +387,37 @@ const TechnicianModule = {
 
     const acceptBtn = container.querySelector("#btn-tech-accept");
     if (acceptBtn) {
-      acceptBtn.addEventListener("click", () => {
-        FixMyFlatState.updateRequestStatus(req.id, "Accepted");
-        showToast(`Request #${req.id} accepted`, "success");
-        this.renderDetails(container, req.id);
+      acceptBtn.addEventListener("click", async () => {
+        const original = acceptBtn.textContent;
+        acceptBtn.disabled = true;
+        acceptBtn.textContent = "Updating...";
+        try {
+          await FixMyFlatState.updateRequestStatus(req.id, "Accepted");
+          showToast(`Request #${req.id} accepted`, "success");
+          this.renderDetails(container, req.id);
+        } catch (err) {
+          showToast((err && err.message) || "Unable to accept request.", "error");
+          acceptBtn.disabled = false;
+          acceptBtn.textContent = original;
+        }
       });
     }
 
     const startBtn = container.querySelector("#btn-tech-start");
     if (startBtn) {
-      startBtn.addEventListener("click", () => {
-        FixMyFlatState.updateRequestStatus(req.id, "In Progress");
-        showToast(`Work started on #${req.id} (In Progress)`, "success");
-        this.renderDetails(container, req.id);
+      startBtn.addEventListener("click", async () => {
+        const original = startBtn.textContent;
+        startBtn.disabled = true;
+        startBtn.textContent = "Updating...";
+        try {
+          await FixMyFlatState.updateRequestStatus(req.id, "In Progress");
+          showToast(`Work started on #${req.id} (In Progress)`, "success");
+          this.renderDetails(container, req.id);
+        } catch (err) {
+          showToast((err && err.message) || "Unable to start work.", "error");
+          startBtn.disabled = false;
+          startBtn.textContent = original;
+        }
       });
     }
 
@@ -419,11 +437,16 @@ const TechnicianModule = {
               className: "btn-primary",
               id: "btn-confirm-complete",
               testId: "confirm-complete-btn",
-              onClick: () => {
-                FixMyFlatState.updateRequestStatus(req.id, "Completed");
-                showToast(`Request #${req.id} marked as Completed`, "success");
-                this.renderDetails(container, req.id);
-                return true;
+              onClick: async () => {
+                try {
+                  await FixMyFlatState.updateRequestStatus(req.id, "Completed");
+                  showToast(`Request #${req.id} marked as Completed`, "success");
+                  this.renderDetails(container, req.id);
+                  return true;
+                } catch (err) {
+                  showToast((err && err.message) || "Unable to mark completed.", "error");
+                  return false;
+                }
               }
             }
           ]

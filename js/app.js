@@ -191,10 +191,15 @@ const App = {
         {
           label: "Mark All Read",
           className: "btn-secondary",
-          onClick: () => {
-            FixMyFlatState.markAllNotificationsRead();
-            showToast("Notifications marked as read", "info");
-            return true;
+          onClick: async () => {
+            try {
+              await FixMyFlatState.markAllNotificationsRead();
+              showToast("Notifications marked as read", "info");
+              return true;
+            } catch (err) {
+              showToast((err && err.message) || "Unable to update notifications.", "error");
+              return false;
+            }
           }
         },
         { label: "Close", className: "btn-primary" }

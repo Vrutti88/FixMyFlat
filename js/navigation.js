@@ -15,7 +15,7 @@ const AppNavigation = {
   currentParams: {},
 
   init() {
-    FixMyFlatState.subscribe((event) => {
+    FixMyFlatState.subscribe((event, payload) => {
       if (event === "USER_CHANGED" || event === "RESET_DEMO_DATA") {
         this.updateNavigationUI();
         this.routeToDefaultRoleScreen();
@@ -25,6 +25,12 @@ const AppNavigation = {
       }
       if (event === "NOTIFICATION_ADDED" || event === "NOTIFICATIONS_READ") {
         this.updateNotificationBadges();
+      }
+      if (event === "SYNC_STATUS_CHANGED") {
+        this.updateSyncStatusIndicator();
+      }
+      if (event === "CLOUD_ERROR" && payload) {
+        showToast(payload, "error");
       }
       if (event === "SYNC_UPDATED" && this.currentRoute !== "login") {
         const activeTag = document.activeElement ? document.activeElement.tagName : "";
@@ -234,6 +240,27 @@ const AppNavigation = {
     });
 
     this.updateNotificationBadges();
+    this.updateSyncStatusIndicator();
+  },
+
+  updateSyncStatusIndicator() {
+    const pill = document.getElementById("sync-status-pill");
+    if (!pill) return;
+    const mode = FixMyFlatState.syncSource || "cloud";
+    pill.classList.remove("cloud", "cache", "offline", "fallback");
+    if (mode === "offline") {
+      pill.textContent = "Offline · Showing Cached Data";
+      pill.classList.add("offline");
+    } else if (mode === "cache") {
+      pill.textContent = "Cached · Syncing Cloud...";
+      pill.classList.add("cache");
+    } else if (mode === "fallback") {
+      pill.textContent = "Local Fallback Mode";
+      pill.classList.add("fallback");
+    } else {
+      pill.textContent = "Cloud Firestore Synced";
+      pill.classList.add("cloud");
+    }
   },
 
   getDesktopNavItems(roleKey) {
@@ -656,7 +683,7 @@ const AppNavigation = {
               <div class="form-group">
                 <label class="form-label" id="signup-role-label">Account Role <span class="text-danger" aria-hidden="true">*</span></label>
                 <div class="login-role-selector" role="radiogroup" aria-labelledby="signup-role-label">
-                  ${roles
+                  ${(isCloud ? [roles[0]] : roles)
                     .map(
                       (r, idx) => `
                     <label
@@ -687,6 +714,11 @@ const AppNavigation = {
                     )
                     .join("")}
                 </div>
+                ${
+                  isCloud
+                    ? `<p class="text-xs text-muted mt-2" id="signup-role-policy" data-testid="signup-role-policy">Public sign-up creates Resident accounts only. Facility Manager, Technician, and Committee roles are provisioned by an Estate Administrator via Firebase Custom Claims.</p>`
+                    : ""
+                }
               </div>
 
               <div id="signup-resident-fields" class="signup-extra-row form-group">

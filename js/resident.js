@@ -15,8 +15,8 @@ const ResidentModule = {
     const user = FixMyFlatState.currentUser;
     const allRequests = FixMyFlatState.getRequests();
 
-    const residentRequests = allRequests.filter(
-      (r) => r.flat === user.flat || r.residentName === user.name
+    const residentRequests = allRequests.filter((r) =>
+      r.residentUid ? r.residentUid === user.uid : (r.flat === user.flat || r.residentName === user.name)
     );
 
     const totalCount = residentRequests.length;
@@ -350,25 +350,20 @@ const ResidentModule = {
               </div>
             </div>
 
-            <!-- Optional Photo Attachment -->
+            <!-- Photo Attachment (Disabled on Free Spark Plan) -->
             <div class="form-group">
-              <label class="form-label">Photo Attachment (Optional)</label>
-              <div class="photo-upload-zone" id="photo-dropzone">
+              <label class="form-label">Photo Attachment (Unavailable)</label>
+              <div class="photo-upload-zone photo-upload-disabled" id="photo-dropzone" data-testid="photo-upload-unavailable">
                 <div class="upload-placeholder" id="upload-placeholder-view">
                   <div class="upload-icon">${ICONS.camera}</div>
-                  <p class="upload-text"><strong>Click to attach a photo</strong> of the issue</p>
-                  <span class="upload-subtext">JPEG, PNG up to 5MB</span>
-                  <input type="file" id="file-photo-input" accept="image/*" class="file-hidden-input" />
-                </div>
-                <div class="photo-preview-box hidden" id="photo-preview-view">
-                  <img id="photo-preview-img" src="" alt="Issue photo preview" class="preview-thumbnail" />
-                  <div class="preview-info">
-                    <span class="preview-filename" id="photo-preview-name">attachment.jpg</span>
-                    <button type="button" class="btn-link text-danger" id="btn-remove-photo">Remove photo</button>
-                  </div>
+                  <p class="upload-text"><strong>Photo uploads are currently unavailable.</strong></p>
+                  <span class="upload-subtext">Maintenance requests can still be submitted without an image (cloud storage is disabled on the free Spark plan).</span>
+                  <input type="file" id="file-photo-input" accept="image/*" class="file-hidden-input" disabled aria-disabled="true" />
                 </div>
               </div>
             </div>
+
+            <div id="request-submit-error" data-testid="request-submit-error" class="auth-error-alert hidden" role="alert"></div>
 
             <!-- Form Actions -->
             <div class="form-actions-bar">
@@ -438,48 +433,11 @@ const ResidentModule = {
       });
     });
 
-    // Photo handling
+    // Persistent photo uploads are intentionally disabled on the Spark plan (never store Base64 in Firestore)
     const dropzone = container.querySelector("#photo-dropzone");
-    const fileInput = container.querySelector("#file-photo-input");
-    const placeholderView = container.querySelector("#upload-placeholder-view");
-    const previewView = container.querySelector("#photo-preview-view");
-    const previewImg = container.querySelector("#photo-preview-img");
-    const previewName = container.querySelector("#photo-preview-name");
-    const removePhotoBtn = container.querySelector("#btn-remove-photo");
-
-    if (dropzone && fileInput) {
-      dropzone.addEventListener("click", (e) => {
-        if (!e.target.closest("#btn-remove-photo")) {
-          fileInput.click();
-        }
-      });
-
-      fileInput.addEventListener("change", (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          photoUrl = ev.target.result;
-          photoName = file.name;
-          if (previewImg) previewImg.src = photoUrl;
-          if (previewName) previewName.textContent = photoName;
-          if (placeholderView) placeholderView.classList.add("hidden");
-          if (previewView) previewView.classList.remove("hidden");
-          dropzone.classList.add("has-photo");
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    if (removePhotoBtn) {
-      removePhotoBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        photoUrl = null;
-        photoName = null;
-        if (fileInput) fileInput.value = "";
-        if (placeholderView) placeholderView.classList.remove("hidden");
-        if (previewView) previewView.classList.add("hidden");
-        if (dropzone) dropzone.classList.remove("has-photo");
+    if (dropzone) {
+      dropzone.addEventListener("click", () => {
+        showToast("Photo uploads are currently unavailable. Maintenance requests can still be submitted without an image.", "info");
       });
     }
 
@@ -490,10 +448,20 @@ const ResidentModule = {
     if (backBtn) backBtn.addEventListener("click", goBack);
     if (cancelBtn) cancelBtn.addEventListener("click", goBack);
 
-    // Form submit with thorough inline validation
+    // Form submit with inline validation and strict async Cloud Firestore confirmation
     if (formEl) {
-      formEl.addEventListener("submit", (e) => {
+      let isSubmitting = false;
+      formEl.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (isSubmitting) return;
+
+        const submitErrorBanner = container.querySelector("#request-submit-error");
+        const submitBtn = container.querySelector("#btn-submit-request");
+        if (submitErrorBanner) {
+          submitErrorBanner.textContent = "";
+          submitErrorBanner.classList.add("hidden");
+        }
+
         let isValid = true;
         let firstInvalidEl = null;
 
@@ -554,20 +522,40 @@ const ResidentModule = {
           return;
         }
 
-        const createdReq = FixMyFlatState.createRequest({
-          title: titleVal,
-          category: categoryVal,
-          description: descVal,
-          priority: priorityVal,
-          flat: locationVal,
-          tower: user.tower || "Tower A",
-          photoUrl,
-          photoName
-        });
+        isSubmitting = true;
+        const originalBtnText = submitBtn ? submitBtn.textContent : "Submit Request";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Submitting...";
+        }
 
-        if (createdReq) {
-          showToast(`Request #${createdReq.id} submitted successfully`, "success");
-          this.renderSuccessCard(container, createdReq);
+        try {
+          const createdReq = await FixMyFlatState.createRequest({
+            title: titleVal,
+            category: categoryVal,
+            description: descVal,
+            priority: priorityVal,
+            flat: locationVal,
+            tower: user.tower || "Tower A"
+          });
+
+          if (createdReq) {
+            showToast(`Request #${createdReq.id} submitted successfully`, "success");
+            this.renderSuccessCard(container, createdReq);
+          }
+        } catch (err) {
+          const errMsg = (err && err.message) || "Unable to save maintenance request. Please try again.";
+          if (submitErrorBanner) {
+            submitErrorBanner.textContent = errMsg;
+            submitErrorBanner.classList.remove("hidden");
+          }
+          showToast(errMsg, "error");
+        } finally {
+          isSubmitting = false;
+          if (submitBtn && document.body.contains(submitBtn)) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = originalBtnText;
+          }
         }
       });
     }
@@ -834,8 +822,8 @@ const ResidentModule = {
   renderRequestsList(container) {
     const user = FixMyFlatState.currentUser;
     const allRequests = FixMyFlatState.getRequests();
-    const residentRequests = allRequests.filter(
-      (r) => r.flat === user.flat || r.residentName === user.name
+    const residentRequests = allRequests.filter((r) =>
+      r.residentUid ? r.residentUid === user.uid : (r.flat === user.flat || r.residentName === user.name)
     );
 
     container.innerHTML = `
@@ -965,16 +953,21 @@ const ResidentModule = {
           label: "Submit Rating",
           className: "btn-primary",
           id: "btn-submit-rating",
-          onClick: () => {
+          onClick: async () => {
             const commentInput = document.getElementById("rating-comment");
             const feedback = commentInput ? commentInput.value.trim() : "";
 
-            FixMyFlatState.submitRating(req.id, selectedRating, feedback);
-            showToast("Thank you! Your rating has been recorded.", "success");
+            try {
+              await FixMyFlatState.submitRating(req.id, selectedRating, feedback);
+              showToast("Thank you! Your rating has been recorded.", "success");
 
-            const appContent = document.getElementById("main-app-content");
-            if (appContent) this.renderDetails(appContent, req.id);
-            return true;
+              const appContent = document.getElementById("main-app-content");
+              if (appContent) this.renderDetails(appContent, req.id);
+              return true;
+            } catch (err) {
+              showToast((err && err.message) || "Failed to save rating.", "error");
+              return false;
+            }
           }
         }
       ]
@@ -1034,6 +1027,9 @@ const ResidentModule = {
           </div>
         </div>
 
+        ${
+          !(window.FirebaseBackend && window.FirebaseBackend.isCloudEnabled)
+            ? `
         <div class="profile-card mt-4">
           <h3 class="card-section-label">Demo Controls</h3>
           <p class="text-secondary text-sm mb-3">Restore requests, technicians, and notifications back to the default demo state.</p>
@@ -1041,6 +1037,9 @@ const ResidentModule = {
             Reset Demo Data
           </button>
         </div>
+        `
+            : ""
+        }
       </section>
     `;
 
@@ -1105,10 +1104,16 @@ const ResidentModule = {
 
     const markReadBtn = container.querySelector("#btn-mark-all-read");
     if (markReadBtn) {
-      markReadBtn.addEventListener("click", () => {
-        FixMyFlatState.markAllNotificationsRead();
-        showToast("All notifications marked as read", "info");
-        this.renderNotifications(container);
+      markReadBtn.addEventListener("click", async () => {
+        markReadBtn.disabled = true;
+        try {
+          await FixMyFlatState.markAllNotificationsRead();
+          showToast("All notifications marked as read", "info");
+          this.renderNotifications(container);
+        } catch (err) {
+          showToast((err && err.message) || "Unable to update notifications.", "error");
+          markReadBtn.disabled = false;
+        }
       });
     }
 

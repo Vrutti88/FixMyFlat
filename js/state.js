@@ -1,13 +1,15 @@
 /**
- * FixMyFlat - Frontend State Management
- * Persistent reactive store backed by localStorage with event subscription
+ * FixMyFlat - Full-Stack State Management
+ * Primary persistence via Firebase Auth & Cloud Firestore (when configured),
+ * with UID-scoped offline/boot caching and LocalStorage fallback when unconfigured.
  */
 
 const STORAGE_KEYS = {
   REQUESTS: "fixmyflat_requests_v1",
   NOTIFICATIONS: "fixmyflat_notifs_v1",
   CURRENT_USER: "fixmyflat_user_v1",
-  TECHNICIANS: "fixmyflat_techs_v1"
+  TECHNICIANS: "fixmyflat_techs_v1",
+  CACHE_PREFIX: "fixmyflat_cloud_cache_"
 };
 
 const SUPPORTED_STATUSES = [
@@ -20,10 +22,11 @@ const SUPPORTED_STATUSES = [
   "Escalated"
 ];
 
-// Default initial state
+// Default fallback profiles (used ONLY in unconfigured Local Demo Fallback mode)
 const DEFAULT_USERS = {
   resident: {
     id: "RES-01",
+    uid: "local-res-01",
     name: "Vrutti Patil",
     role: "Resident",
     roleKey: "resident",
@@ -34,6 +37,7 @@ const DEFAULT_USERS = {
   },
   technician: {
     id: "TECH-1",
+    uid: "local-tech-01",
     name: "Rahul Verma",
     role: "Technician",
     roleKey: "technician",
@@ -43,6 +47,7 @@ const DEFAULT_USERS = {
   },
   manager: {
     id: "MGR-01",
+    uid: "local-mgr-01",
     name: "Vikram Singh",
     role: "Facility Manager",
     roleKey: "manager",
@@ -52,6 +57,7 @@ const DEFAULT_USERS = {
   },
   committee: {
     id: "MC-01",
+    uid: "local-mc-01",
     name: "Priya Sharma",
     role: "Managing Committee",
     roleKey: "committee",
@@ -64,6 +70,9 @@ const DEFAULT_USERS = {
 class StateManager {
   constructor() {
     this.listeners = [];
+    this.syncSource = "cache";
+    this.lastCloudError = "";
+    this.isSavingRequest = false;
     this.init();
   }
 
@@ -85,53 +94,18 @@ class StateManager {
     }
   }
 
+  isCloudMode() {
+    return Boolean(window.FirebaseBackend && window.FirebaseBackend.isCloudEnabled);
+  }
+
+  getCloudCacheKey(uid) {
+    return `${STORAGE_KEYS.CACHE_PREFIX}${uid || "anon"}`;
+  }
+
   init() {
-    // Load or initialize requests safely
-    const parsedRequests = this.safeReadStorage(STORAGE_KEYS.REQUESTS);
-    if (!Array.isArray(parsedRequests)) {
-      this.requests = JSON.parse(JSON.stringify(INITIAL_REQUESTS));
-      this.saveRequests();
-    } else {
-      // Deduplicate by ID and guard against malformed records
-      const seenIds = new Set();
-      this.requests = parsedRequests.filter(req => {
-        if (!req || typeof req !== "object" || !req.id || seenIds.has(req.id)) {
-          return false;
-        }
-        seenIds.add(req.id);
-        return true;
-      });
-    }
+    const cloudConfigured = typeof window.isFirebaseConfigured === "function" && window.isFirebaseConfigured();
 
-    // Ensure all closed requests have complete timeline steps marked done
-    this.requests.forEach(req => {
-      if (req.status === "Closed" && Array.isArray(req.timeline)) {
-        req.timeline.forEach(step => {
-          step.done = true;
-          step.current = false;
-        });
-      }
-    });
-
-    // Load or initialize technicians safely
-    const parsedTechs = this.safeReadStorage(STORAGE_KEYS.TECHNICIANS);
-    if (!Array.isArray(parsedTechs) || parsedTechs.length === 0) {
-      this.technicians = JSON.parse(JSON.stringify(INITIAL_TECHNICIANS));
-    } else {
-      this.technicians = parsedTechs.filter(t => t && typeof t === "object" && t.id);
-    }
-    this.syncTechnicianWorkloads();
-
-    // Load or initialize notifications safely
-    const parsedNotifs = this.safeReadStorage(STORAGE_KEYS.NOTIFICATIONS);
-    if (!Array.isArray(parsedNotifs)) {
-      this.notifications = JSON.parse(JSON.stringify(INITIAL_NOTIFICATIONS));
-      this.saveNotifications();
-    } else {
-      this.notifications = parsedNotifs.filter(n => n && typeof n === "object" && n.id);
-    }
-
-    // Load current user if previously authenticated in demo session; otherwise null to show Welcome/Login
+    // Load cached current user if valid
     const parsedUser = this.safeReadStorage(STORAGE_KEYS.CURRENT_USER);
     if (
       parsedUser &&
@@ -149,7 +123,63 @@ class StateManager {
       }
     }
 
+    if (cloudConfigured) {
+      // In Cloud mode, only hydrate from UID-scoped cache until Cloud Firestore snapshot delivers authoritative data
+      const cached = this.currentUser && this.currentUser.uid
+        ? this.safeReadStorage(this.getCloudCacheKey(this.currentUser.uid))
+        : null;
+
+      this.requests = cached && Array.isArray(cached.requests) ? cached.requests : [];
+      this.technicians = cached && Array.isArray(cached.technicians) ? cached.technicians : [];
+      this.notifications = cached && Array.isArray(cached.notifications) ? cached.notifications : [];
+      this.syncSource = cached ? "cache" : "cloud";
+      this.syncTechnicianWorkloadsLocalOnly();
+    } else {
+      this.syncSource = "fallback";
+      this.initFallbackDemoData();
+    }
+
     this.initCloudSync();
+  }
+
+  initFallbackDemoData() {
+    const parsedRequests = this.safeReadStorage(STORAGE_KEYS.REQUESTS);
+    if (!Array.isArray(parsedRequests)) {
+      this.requests = JSON.parse(JSON.stringify(INITIAL_REQUESTS));
+      this.saveRequests();
+    } else {
+      const seenIds = new Set();
+      this.requests = parsedRequests.filter((req) => {
+        if (!req || typeof req !== "object" || !req.id || seenIds.has(req.id)) return false;
+        seenIds.add(req.id);
+        return true;
+      });
+    }
+
+    this.requests.forEach((req) => {
+      if (req.status === "Closed" && Array.isArray(req.timeline)) {
+        req.timeline.forEach((step) => {
+          step.done = true;
+          step.current = false;
+        });
+      }
+    });
+
+    const parsedTechs = this.safeReadStorage(STORAGE_KEYS.TECHNICIANS);
+    if (!Array.isArray(parsedTechs) || parsedTechs.length === 0) {
+      this.technicians = JSON.parse(JSON.stringify(INITIAL_TECHNICIANS));
+    } else {
+      this.technicians = parsedTechs.filter((t) => t && typeof t === "object" && t.id);
+    }
+    this.syncTechnicianWorkloadsLocalOnly();
+
+    const parsedNotifs = this.safeReadStorage(STORAGE_KEYS.NOTIFICATIONS);
+    if (!Array.isArray(parsedNotifs)) {
+      this.notifications = JSON.parse(JSON.stringify(INITIAL_NOTIFICATIONS));
+      this.saveNotifications();
+    } else {
+      this.notifications = parsedNotifs.filter((n) => n && typeof n === "object" && n.id);
+    }
   }
 
   initCloudSync() {
@@ -158,12 +188,30 @@ class StateManager {
     }
 
     window.FirebaseBackend.init({
+      onSyncState: (mode) => {
+        this.syncSource = mode || "cloud";
+        window.__fmfSyncSource = this.syncSource;
+        this.notify("SYNC_STATUS_CHANGED", this.syncSource);
+      },
+      onError: (msg) => {
+        this.lastCloudError = msg || "Cloud sync error.";
+        this.notify("CLOUD_ERROR", this.lastCloudError);
+      },
       onAuthProfile: (profile) => {
         if (profile && this.isSupportedRole(profile.roleKey)) {
-          const hadUser = Boolean(this.currentUser && this.currentUser.uid === profile.uid);
+          const sameUser = Boolean(
+            this.currentUser &&
+              this.currentUser.uid === profile.uid &&
+              this.currentUser.roleKey === profile.roleKey
+          );
+          if (!this.currentUser || this.currentUser.uid !== profile.uid) {
+            this.requests = [];
+            this.technicians = [];
+            this.notifications = [];
+          }
           this.currentUser = profile;
           this.saveUser();
-          if (!hadUser) {
+          if (!sameUser) {
             this.notify("USER_CHANGED", this.currentUser);
           } else {
             this.notify("SYNC_UPDATED", null);
@@ -173,21 +221,26 @@ class StateManager {
       onAuthCleared: () => {
         if (this.currentUser) {
           this.currentUser = null;
+          this.requests = [];
+          this.technicians = [];
+          this.notifications = [];
           this.saveUser();
           this.notify("USER_LOGGED_OUT", null);
         }
       },
-      onRequests: (cloudRequests) => {
+      onRequests: (cloudRequests, source) => {
         if (!Array.isArray(cloudRequests)) return;
         this.requests = cloudRequests;
+        this.syncSource = source || "cloud";
+        this.syncTechnicianWorkloadsLocalOnly();
         this.saveRequests();
-        this.syncTechnicianWorkloads();
-        this.notify("SYNC_UPDATED", { entity: "requests" });
+        this.notify("SYNC_UPDATED", { entity: "requests", source: this.syncSource });
       },
       onTechnicians: (cloudTechs) => {
         if (!Array.isArray(cloudTechs)) return;
         this.technicians = cloudTechs;
         this.syncTechnicianWorkloadsLocalOnly();
+        this.saveTechnicians();
         this.notify("SYNC_UPDATED", { entity: "technicians" });
       },
       onNotifications: (cloudNotifs) => {
@@ -200,12 +253,22 @@ class StateManager {
     });
   }
 
+  saveCloudCache() {
+    if (!this.isCloudMode() || !this.currentUser || !this.currentUser.uid) return;
+    this.safeWriteStorage(this.getCloudCacheKey(this.currentUser.uid), {
+      requests: this.requests,
+      technicians: this.technicians,
+      notifications: this.notifications,
+      cachedAt: Date.now()
+    });
+  }
+
   syncTechnicianWorkloadsLocalOnly() {
     if (!Array.isArray(this.technicians)) return;
     const activeStatuses = ["Assigned", "Accepted", "In Progress", "Escalated"];
-    this.technicians.forEach(tech => {
+    this.technicians.forEach((tech) => {
       const assignedActive = this.requests.filter(
-        r => (r.technicianId === tech.id || r.technicianName === tech.name) && activeStatuses.includes(r.status)
+        (r) => (r.technicianId === tech.id || r.technicianName === tech.name) && activeStatuses.includes(r.status)
       ).length;
       tech.activeTasks = assignedActive;
     });
@@ -213,30 +276,34 @@ class StateManager {
   }
 
   syncTechnicianWorkloads() {
-    if (!Array.isArray(this.technicians)) return;
-    const activeStatuses = ["Assigned", "Accepted", "In Progress", "Escalated"];
-    this.technicians.forEach(tech => {
-      const assignedActive = this.requests.filter(
-        r => (r.technicianId === tech.id || r.technicianName === tech.name) && activeStatuses.includes(r.status)
-      ).length;
-      tech.activeTasks = assignedActive;
-    });
-    this.saveTechnicians();
-    if (window.FirebaseBackend && window.FirebaseBackend.isCloudEnabled) {
-      this.technicians.forEach(t => window.FirebaseBackend.upsertTechnician(t));
+    this.syncTechnicianWorkloadsLocalOnly();
+    if (this.isCloudMode() && this.currentUser && this.currentUser.roleKey === "manager") {
+      this.technicians.forEach((t) => window.FirebaseBackend.upsertTechnician(t));
     }
   }
 
   saveRequests() {
-    this.safeWriteStorage(STORAGE_KEYS.REQUESTS, this.requests);
+    if (this.isCloudMode()) {
+      this.saveCloudCache();
+    } else {
+      this.safeWriteStorage(STORAGE_KEYS.REQUESTS, this.requests);
+    }
   }
 
   saveTechnicians() {
-    this.safeWriteStorage(STORAGE_KEYS.TECHNICIANS, this.technicians);
+    if (this.isCloudMode()) {
+      this.saveCloudCache();
+    } else {
+      this.safeWriteStorage(STORAGE_KEYS.TECHNICIANS, this.technicians);
+    }
   }
 
   saveNotifications() {
-    this.safeWriteStorage(STORAGE_KEYS.NOTIFICATIONS, this.notifications);
+    if (this.isCloudMode()) {
+      this.saveCloudCache();
+    } else {
+      this.safeWriteStorage(STORAGE_KEYS.NOTIFICATIONS, this.notifications);
+    }
   }
 
   saveUser() {
@@ -254,12 +321,12 @@ class StateManager {
   subscribe(callback) {
     this.listeners.push(callback);
     return () => {
-      this.listeners = this.listeners.filter(cb => cb !== callback);
+      this.listeners = this.listeners.filter((cb) => cb !== callback);
     };
   }
 
   notify(event, payload) {
-    this.listeners.forEach(cb => {
+    this.listeners.forEach((cb) => {
       try {
         cb(event, payload);
       } catch (err) {
@@ -273,6 +340,9 @@ class StateManager {
   }
 
   setCurrentUser(roleKey, contactValue = "") {
+    if (this.isCloudMode()) {
+      return false;
+    }
     if (!this.isSupportedRole(roleKey)) {
       return false;
     }
@@ -293,6 +363,13 @@ class StateManager {
     if (!profile || !this.isSupportedRole(profile.roleKey)) {
       throw new Error("Account role is missing or unsupported.");
     }
+    if (!this.currentUser || this.currentUser.uid !== profile.uid) {
+      if (this.isCloudMode()) {
+        this.requests = [];
+        this.technicians = [];
+        this.notifications = [];
+      }
+    }
     this.currentUser = profile;
     this.saveUser();
     this.notify("USER_CHANGED", this.currentUser);
@@ -307,9 +384,15 @@ class StateManager {
     if (!profile || !this.isSupportedRole(profile.roleKey)) {
       throw new Error("Unable to create account with selected role.");
     }
-    if (profile.roleKey === "technician" && !this.technicians.some(t => t.id === profile.id)) {
+    if (this.isCloudMode()) {
+      this.requests = [];
+      this.technicians = [];
+      this.notifications = [];
+    }
+    if (profile.roleKey === "technician" && !this.technicians.some((t) => t.id === profile.id)) {
       this.technicians.push({
         id: profile.id,
+        uid: profile.uid,
         name: profile.name,
         specialty: profile.specialty || "General Maintenance",
         phone: profile.phone || "+91 98201 14204",
@@ -328,7 +411,12 @@ class StateManager {
 
   logout() {
     if (window.FirebaseBackend) {
-      window.FirebaseBackend.signOut().catch(err => console.warn("Sign out error:", err));
+      window.FirebaseBackend.signOut().catch((err) => console.warn("Sign out error:", err));
+    }
+    if (this.isCloudMode()) {
+      this.requests = [];
+      this.technicians = [];
+      this.notifications = [];
     }
     this.currentUser = null;
     this.saveUser();
@@ -340,12 +428,12 @@ class StateManager {
   }
 
   getRequestById(id) {
-    return this.getRequests().find(r => r.id === id) || null;
+    return this.getRequests().find((r) => r.id === id) || null;
   }
 
   generateUniqueRequestId() {
     let maxNum = 1048;
-    this.getRequests().forEach(r => {
+    this.getRequests().forEach((r) => {
       const match = String(r.id || "").match(/^FMF-(\d+)$/i);
       if (match) {
         const num = parseInt(match[1], 10);
@@ -354,123 +442,145 @@ class StateManager {
     });
     let nextNum = maxNum + 1;
     let candidate = `FMF-${nextNum}`;
-    while (this.requests.some(r => r.id === candidate)) {
+    while (this.requests.some((r) => r.id === candidate)) {
       nextNum += 1;
       candidate = `FMF-${nextNum}`;
+    }
+    // Add short random suffix only in Cloud mode so concurrent users never overwrite each other's doc ID
+    if (this.isCloudMode()) {
+      const randSuffix = Math.floor(10 + Math.random() * 90);
+      return `FMF-${nextNum}${randSuffix}`;
     }
     return candidate;
   }
 
-  createRequest(newReqData) {
+  async createRequest(newReqData) {
+    if (this.isSavingRequest) {
+      throw new Error("A maintenance request submission is already in progress. Please wait.");
+    }
+
     const title = (newReqData.title || "").trim();
     const description = (newReqData.description || "").trim();
     const category = (newReqData.category || "").trim();
 
     if (!title || !description || !category) {
-      return null;
+      throw new Error("Category, issue title, and description are required.");
     }
 
     const activeUser = this.currentUser || DEFAULT_USERS.resident;
     const flatVal = (newReqData.flat || activeUser.flat || "A-1204").trim();
 
-    // Prevent accidental duplicate submissions within 3 seconds
+    // Prevent accidental duplicate submissions within 5 seconds
     const nowTs = Date.now();
     const recentDuplicate = this.requests.find(
-      r =>
+      (r) =>
         r.title === title &&
         r.category === category &&
         r.flat === flatVal &&
         r.description === description &&
-        nowTs - (r.createdTimestamp || 0) < 3000
+        nowTs - (r.createdTimestamp || 0) < 5000
     );
     if (recentDuplicate) {
-      return recentDuplicate;
+      throw new Error(`Duplicate submission prevented: request #${recentDuplicate.id} was just submitted.`);
     }
 
-    const id = this.generateUniqueRequestId();
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const priority = newReqData.priority === "Emergency" ? "Emergency" : "Normal";
+    this.isSavingRequest = true;
+    try {
+      const id = this.generateUniqueRequestId();
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const priority = newReqData.priority === "Emergency" ? "Emergency" : "Normal";
 
-    const newRequest = {
-      id,
-      title,
-      category,
-      priority,
-      flat: flatVal,
-      tower: (newReqData.tower || activeUser.tower || "Tower A").trim(),
-      residentName: activeUser.name || "Vrutti Patil",
-      residentPhone: activeUser.phone || "+91 98201 14204",
-      description,
-      status: "Created",
-      technicianId: null,
-      technicianName: "Unassigned",
-      technicianSpecialty: "",
-      createdAt: `Today, ${timeStr}`,
-      createdTimestamp: nowTs,
-      targetDeadline: priority === "Emergency" ? "4 hours (Emergency Target)" : "Within 2 days",
-      emergencyHoursRemaining: priority === "Emergency" ? "03h 59m remaining" : null,
-      hasPhoto: Boolean(newReqData.photoUrl),
-      photoUrl: newReqData.photoUrl || null,
-      photoName: newReqData.photoName || null,
-      timeline: [
-        { status: "Created", title: "Request raised", time: timeStr, current: true, done: true },
-        { status: "Assigned", title: "Awaiting technician", time: "--", done: false },
-        { status: "Accepted", title: "Technician accepted", time: "--", done: false },
-        { status: "In Progress", title: "Work in progress", time: "--", done: false },
-        { status: "Completed", title: "Completed", time: "--", done: false },
-        { status: "Closed", title: "Request Closed", time: "--", done: false }
-      ],
-      rating: null,
-      feedback: null
-    };
+      // Spark restriction: never store Base64 or cloud photo URLs in Firestore
+      const newRequest = {
+        id,
+        title,
+        category,
+        priority,
+        flat: flatVal,
+        tower: (newReqData.tower || activeUser.tower || "Tower A").trim(),
+        residentName: activeUser.name || "Resident",
+        residentPhone: activeUser.phone || "+91 98201 14204",
+        residentUid: activeUser.uid || activeUser.id || "",
+        description,
+        status: "Created",
+        technicianId: null,
+        technicianUid: null,
+        technicianName: "Unassigned",
+        technicianSpecialty: "",
+        createdAt: `Today, ${timeStr}`,
+        createdTimestamp: nowTs,
+        targetDeadline: priority === "Emergency" ? "4 hours (Emergency Target)" : "Within 2 days",
+        emergencyHoursRemaining: priority === "Emergency" ? "03h 59m remaining" : null,
+        hasPhoto: false,
+        photoUrl: null,
+        photoName: null,
+        timeline: [
+          { status: "Created", title: "Request raised", time: timeStr, current: true, done: true },
+          { status: "Assigned", title: "Awaiting technician", time: "--", done: false },
+          { status: "Accepted", title: "Technician accepted", time: "--", done: false },
+          { status: "In Progress", title: "Work in progress", time: "--", done: false },
+          { status: "Completed", title: "Completed", time: "--", done: false },
+          { status: "Closed", title: "Request Closed", time: "--", done: false }
+        ],
+        rating: null,
+        feedback: null
+      };
 
-    this.requests.unshift(newRequest);
-    this.saveRequests();
-    if (window.FirebaseBackend) {
-      window.FirebaseBackend.upsertRequest(newRequest);
+      if (this.isCloudMode()) {
+        await window.FirebaseBackend.createRequestDoc(newRequest);
+      }
+
+      if (!this.requests.some((r) => r.id === newRequest.id)) {
+        this.requests.unshift(newRequest);
+      }
+      this.saveRequests();
+
+      await this.addNotification({
+        title: "Request Created",
+        message: `Your request #${id} (${title}) has been saved.`,
+        requestId: id,
+        recipientUid: activeUser.uid || activeUser.id || "",
+        recipientRole: "resident",
+        type: priority === "Emergency" ? "warning" : "info"
+      });
+
+      this.notify("REQUEST_CREATED", newRequest);
+      return newRequest;
+    } finally {
+      this.isSavingRequest = false;
     }
-
-    this.addNotification({
-      title: "Request Created",
-      message: `Your request #${id} (${title}) has been submitted to township facilities.`,
-      requestId: id,
-      type: priority === "Emergency" ? "warning" : "info"
-    });
-
-    this.notify("REQUEST_CREATED", newRequest);
-    return newRequest;
   }
 
-  updateRequestStatus(id, newStatus, extraData = {}) {
+  async updateRequestStatus(id, newStatus, extraData = {}) {
     if (!SUPPORTED_STATUSES.includes(newStatus)) {
-      return null;
+      throw new Error(`Unsupported status transition: ${newStatus}`);
     }
 
     const req = this.getRequestById(id);
-    if (!req) return null;
+    if (!req) {
+      throw new Error(`Request #${id} could not be found.`);
+    }
 
     const oldStatus = req.status;
-    req.status = newStatus;
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-    if (!Array.isArray(req.timeline)) {
-      req.timeline = [
-        { status: "Created", title: "Request raised", time: req.createdAt || timeStr, done: true, current: false },
-        { status: "Assigned", title: "Awaiting technician", time: "--", done: false },
-        { status: "Accepted", title: "Technician accepted", time: "--", done: false },
-        { status: "In Progress", title: "Work in progress", time: "--", done: false },
-        { status: "Completed", title: "Completed", time: "--", done: false },
-        { status: "Closed", title: "Request Closed", time: "--", done: false }
-      ];
-    }
+    const baseTimeline = Array.isArray(req.timeline)
+      ? JSON.parse(JSON.stringify(req.timeline))
+      : [
+          { status: "Created", title: "Request raised", time: req.createdAt || timeStr, done: true, current: false },
+          { status: "Assigned", title: "Awaiting technician", time: "--", done: false },
+          { status: "Accepted", title: "Technician accepted", time: "--", done: false },
+          { status: "In Progress", title: "Work in progress", time: "--", done: false },
+          { status: "Completed", title: "Completed", time: "--", done: false },
+          { status: "Closed", title: "Request Closed", time: "--", done: false }
+        ];
 
-    // Update timeline progression cleanly
     const stageOrder = ["Created", "Assigned", "Accepted", "In Progress", "Completed", "Closed"];
     const targetIdx = stageOrder.indexOf(newStatus);
 
-    req.timeline.forEach(step => {
+    baseTimeline.forEach((step) => {
       step.current = false;
       const stepIdx = stageOrder.indexOf(step.status);
       if (newStatus === "Closed") {
@@ -491,12 +601,21 @@ class StateManager {
       }
     });
 
-    if (newStatus === "Assigned" && extraData.technician) {
-      req.technicianId = extraData.technician.id;
-      req.technicianName = extraData.technician.name;
-      req.technicianSpecialty = extraData.technician.specialty;
+    const updates = {
+      status: newStatus,
+      timeline: baseTimeline
+    };
 
-      const assignStep = req.timeline.find(s => s.status === "Assigned");
+    let notifPayload = null;
+    const residentTargetUid = req.residentUid || (this.currentUser ? this.currentUser.uid : "");
+
+    if (newStatus === "Assigned" && extraData.technician) {
+      updates.technicianId = extraData.technician.id;
+      updates.technicianUid = extraData.technician.uid || null;
+      updates.technicianName = extraData.technician.name;
+      updates.technicianSpecialty = extraData.technician.specialty || "";
+
+      const assignStep = baseTimeline.find((s) => s.status === "Assigned");
       if (assignStep) {
         assignStep.title = `Technician assigned (${extraData.technician.name})`;
         assignStep.done = true;
@@ -504,128 +623,133 @@ class StateManager {
         assignStep.time = timeStr;
       }
 
-      this.addNotification({
+      notifPayload = {
         title: "Technician Assigned",
-        message: `Request #${req.id} assigned to ${extraData.technician.name} (${extraData.technician.specialty}).`,
+        message: `Request #${req.id} assigned to ${extraData.technician.name}.`,
         requestId: req.id,
+        recipientUid: extraData.technician.uid || residentTargetUid,
+        recipientRole: "technician",
         type: "info"
-      });
-    }
-
-    if (newStatus === "Accepted") {
-      const step = req.timeline.find(s => s.status === "Accepted");
-      if (step) {
-        step.done = true;
-        step.current = true;
-        step.time = timeStr;
-      }
-      this.addNotification({
+      };
+    } else if (newStatus === "Accepted") {
+      notifPayload = {
         title: "Job Accepted",
         message: `${req.technicianName || "Technician"} accepted job for #${req.id}.`,
         requestId: req.id,
+        recipientUid: residentTargetUid,
+        recipientRole: "resident",
         type: "info"
-      });
-    }
-
-    if (newStatus === "In Progress") {
-      const step = req.timeline.find(s => s.status === "In Progress");
-      if (step) {
-        step.done = true;
-        step.current = true;
-        step.time = timeStr;
-      }
-      this.addNotification({
+      };
+    } else if (newStatus === "In Progress") {
+      notifPayload = {
         title: "Work In Progress",
         message: `${req.technicianName || "Technician"} has commenced work on #${req.id}.`,
         requestId: req.id,
+        recipientUid: residentTargetUid,
+        recipientRole: "resident",
         type: "info"
-      });
-    }
-
-    if (newStatus === "Completed") {
-      const step = req.timeline.find(s => s.status === "Completed");
-      if (step) {
-        step.done = true;
-        step.current = true;
-        step.time = timeStr;
-      }
-      this.addNotification({
+      };
+    } else if (newStatus === "Completed") {
+      notifPayload = {
         title: "Work Completed",
-        message: `Technician ${req.technicianName || ""} completed work on #${req.id}. Awaiting Facility Manager closure.`,
+        message: `Technician ${req.technicianName || ""} completed work on #${req.id}. Awaiting Manager closure.`,
         requestId: req.id,
+        recipientUid: residentTargetUid,
+        recipientRole: "resident",
         type: "success"
-      });
-    }
-
-    if (newStatus === "Closed") {
-      const closedStep = req.timeline.find(s => s.status === "Closed");
+      };
+    } else if (newStatus === "Closed") {
+      const closedStep = baseTimeline.find((s) => s.status === "Closed");
       if (closedStep) {
         closedStep.done = true;
         closedStep.current = false;
         closedStep.time = timeStr;
       }
-      this.addNotification({
+      notifPayload = {
         title: "Request Closed",
         message: `Request #${req.id} closed by Facility Manager. Please rate your experience.`,
         requestId: req.id,
+        recipientUid: residentTargetUid,
+        recipientRole: "resident",
         type: "success"
-      });
-    }
-
-    if (newStatus === "Escalated") {
-      this.addNotification({
+      };
+    } else if (newStatus === "Escalated") {
+      notifPayload = {
         title: "Emergency Escalated",
         message: `Request #${req.id} SLA breached and escalated to Facility Manager.`,
         requestId: req.id,
+        recipientUid: residentTargetUid,
+        recipientRole: "manager",
         type: "warning"
-      });
+      };
     }
 
+    // Strict Cloud-first persistence: abort without local mutation if Firestore rejects
+    if (this.isCloudMode()) {
+      await window.FirebaseBackend.updateRequestFields(req.id, updates);
+    }
+
+    Object.assign(req, updates);
     this.saveRequests();
     this.syncTechnicianWorkloads();
-    if (window.FirebaseBackend) {
-      window.FirebaseBackend.upsertRequest(req);
+
+    if (notifPayload) {
+      await this.addNotification(notifPayload);
     }
+
     this.notify("REQUEST_UPDATED", { request: req, oldStatus, newStatus });
     return req;
   }
 
-  assignTechnician(requestId, technicianId) {
-    const tech = this.technicians.find(t => t.id === technicianId);
-    if (!tech) return false;
-    return this.updateRequestStatus(requestId, "Assigned", { technician: tech });
+  async assignTechnician(requestId, technicianId) {
+    const tech = this.technicians.find((t) => t.id === technicianId);
+    if (!tech) {
+      throw new Error("Selected technician record could not be found.");
+    }
+    return await this.updateRequestStatus(requestId, "Assigned", { technician: tech });
   }
 
-  submitRating(requestId, rating, feedback) {
+  async submitRating(requestId, rating, feedback) {
     const req = this.getRequestById(requestId);
-    if (!req) return false;
+    if (!req) {
+      throw new Error(`Request #${requestId} not found.`);
+    }
     if (req.status !== "Closed") {
-      console.warn(`Cannot rate request #${requestId}: status is '${req.status}', must be 'Closed'.`);
-      return false;
+      throw new Error(`Cannot rate request #${requestId} until it is Closed.`);
     }
+
+    const updatedTimeline = Array.isArray(req.timeline)
+      ? JSON.parse(JSON.stringify(req.timeline)).map((s) => ({ ...s, done: true, current: false }))
+      : [];
+
+    const updates = {
+      rating,
+      feedback: feedback || "",
+      timeline: updatedTimeline
+    };
+
+    if (this.isCloudMode()) {
+      await window.FirebaseBackend.updateRequestFields(requestId, updates);
+    }
+
     req.rating = rating;
-    req.feedback = feedback || "";
-    if (Array.isArray(req.timeline)) {
-      req.timeline.forEach(s => {
-        s.done = true;
-        s.current = false;
-      });
-    }
+    req.feedback = updates.feedback;
+    req.timeline = updatedTimeline;
     this.saveRequests();
-    if (window.FirebaseBackend) {
-      window.FirebaseBackend.upsertRequest(req);
-    }
     this.notify("REQUEST_UPDATED", { request: req });
     return true;
   }
 
-  resolveEscalation(requestId) {
+  async resolveEscalation(requestId) {
     const req = this.getRequestById(requestId);
-    if (!req) return false;
-    return this.updateRequestStatus(requestId, "In Progress");
+    if (!req) {
+      throw new Error(`Request #${requestId} not found.`);
+    }
+    return await this.updateRequestStatus(requestId, "In Progress");
   }
 
-  addNotification(notifData) {
+  async addNotification(notifData) {
+    const activeUid = this.currentUser ? this.currentUser.uid || this.currentUser.id || "" : "";
     const newNotif = {
       id: `NOTIF-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       title: notifData.title,
@@ -634,27 +758,37 @@ class StateManager {
       createdTimestamp: Date.now(),
       read: false,
       requestId: notifData.requestId || null,
+      senderUid: activeUid,
+      recipientUid: notifData.recipientUid || activeUid,
+      recipientRole: notifData.recipientRole || "resident",
       type: notifData.type || "info"
     };
-    this.notifications.unshift(newNotif);
-    this.saveNotifications();
-    if (window.FirebaseBackend) {
-      window.FirebaseBackend.addNotification(newNotif);
+
+    if (this.isCloudMode()) {
+      await window.FirebaseBackend.addNotification(newNotif);
     }
+
+    if (!this.notifications.some((n) => n.id === newNotif.id)) {
+      this.notifications.unshift(newNotif);
+    }
+    this.saveNotifications();
     this.notify("NOTIFICATION_ADDED", newNotif);
     return newNotif;
   }
 
-  markAllNotificationsRead() {
-    this.notifications.forEach(n => (n.read = true));
-    this.saveNotifications();
-    if (window.FirebaseBackend) {
-      window.FirebaseBackend.markAllNotificationsRead(this.notifications);
+  async markAllNotificationsRead() {
+    if (this.isCloudMode()) {
+      await window.FirebaseBackend.markAllNotificationsRead(this.notifications);
     }
+    this.notifications.forEach((n) => (n.read = true));
+    this.saveNotifications();
     this.notify("NOTIFICATIONS_READ", null);
   }
 
   resetDemoData(preserveCurrentRole = true) {
+    if (this.isCloudMode()) {
+      return;
+    }
     const activeRoleKey = preserveCurrentRole && this.currentUser ? this.currentUser.roleKey : null;
     try {
       localStorage.removeItem(STORAGE_KEYS.REQUESTS);

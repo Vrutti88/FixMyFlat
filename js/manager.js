@@ -573,11 +573,16 @@ const ManagerModule = {
           className: "btn-primary",
           id: "btn-confirm-close-request",
           testId: "confirm-close-request-btn",
-          onClick: () => {
-            FixMyFlatState.updateRequestStatus(req.id, "Closed");
-            showToast(`Request #${req.id} closed successfully`, "success");
-            refreshCurrentManagerView();
-            return true;
+          onClick: async () => {
+            try {
+              await FixMyFlatState.updateRequestStatus(req.id, "Closed");
+              showToast(`Request #${req.id} closed successfully`, "success");
+              refreshCurrentManagerView();
+              return true;
+            } catch (err) {
+              showToast((err && err.message) || "Failed to close request.", "error");
+              return false;
+            }
           }
         }
       ];
@@ -591,7 +596,7 @@ const ManagerModule = {
           className: "btn-primary",
           id: "btn-confirm-assign",
           testId: "confirm-assign-btn",
-          onClick: () => {
+          onClick: async () => {
             const techSelect = document.getElementById("assign-tech-select");
             const errorEl = document.getElementById("assign-tech-error");
             const techId = techSelect ? techSelect.value.trim() : "";
@@ -609,19 +614,21 @@ const ManagerModule = {
               return false;
             }
 
-            const updated = FixMyFlatState.assignTechnician(req.id, techId);
-            if (!updated) {
+            try {
+              await FixMyFlatState.assignTechnician(req.id, techId);
+              const assignedTech = availableTechs.find((t) => t.id === techId);
+              showToast(`Request #${req.id} assigned to ${assignedTech ? assignedTech.name : "technician"}`, "success");
+              refreshCurrentManagerView();
+              return true;
+            } catch (err) {
+              const msg = (err && err.message) || "Unable to assign technician.";
               if (errorEl) {
-                errorEl.textContent = "Selected technician could not be found.";
+                errorEl.textContent = msg;
                 errorEl.classList.remove("hidden");
               }
+              showToast(msg, "error");
               return false;
             }
-
-            const assignedTech = availableTechs.find((t) => t.id === techId);
-            showToast(`Request #${req.id} assigned to ${assignedTech ? assignedTech.name : "technician"}`, "success");
-            refreshCurrentManagerView();
-            return true;
           }
         }
       ];
@@ -739,11 +746,17 @@ const ManagerModule = {
     });
 
     container.querySelectorAll(".btn-handle-escalation").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-request-id");
-        FixMyFlatState.resolveEscalation(id);
-        showToast(`Escalation resolved for #${id} — set to In Progress`, "success");
-        this.renderEscalations(container);
+        btn.disabled = true;
+        try {
+          await FixMyFlatState.resolveEscalation(id);
+          showToast(`Escalation resolved for #${id} — set to In Progress`, "success");
+          this.renderEscalations(container);
+        } catch (err) {
+          showToast((err && err.message) || "Unable to update escalation.", "error");
+          btn.disabled = false;
+        }
       });
     });
   },

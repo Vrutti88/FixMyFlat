@@ -264,12 +264,32 @@ function openModal({ title, contentHtml, buttons = [], onRender = null }) {
 
   const actionButtons = modal.querySelectorAll(".modal-footer button");
   actionButtons.forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const idx = parseInt(btn.getAttribute("data-btn-idx"), 10);
       const action = buttons[idx];
       if (action && typeof action.onClick === "function") {
-        const shouldClose = action.onClick();
-        if (shouldClose !== false) closeModal();
+        const originalText = btn.textContent;
+        actionButtons.forEach((b) => {
+          b.disabled = true;
+        });
+        btn.textContent = "Please wait...";
+        try {
+          const shouldClose = await action.onClick(btn, modal);
+          if (shouldClose !== false) {
+            closeModal();
+          } else {
+            actionButtons.forEach((b) => {
+              b.disabled = false;
+            });
+            btn.textContent = originalText;
+          }
+        } catch (err) {
+          actionButtons.forEach((b) => {
+            b.disabled = false;
+          });
+          btn.textContent = originalText;
+          console.error("Modal action failed:", err);
+        }
       } else {
         closeModal();
       }

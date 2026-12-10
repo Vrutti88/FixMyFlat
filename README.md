@@ -336,3 +336,30 @@ For CI/CD pipelines, [`scripts/generate-firebase-config.js`](./scripts/generate-
 2. Go to **Build -> Firestore Database -> Create database** (Production or Test mode).
 3. Under **Firestore Rules**, paste or deploy the rules from [`firestore.rules`](./firestore.rules).
 4. Ensure **`fixmyflat-76a9a.web.app`** and **`fixmyflat-76a9a.firebaseapp.com`** are listed under **Authentication -> Settings -> Authorized domains**.
+
+### 4. Trusted Role Provisioning (Manager, Technician, Managing Committee)
+Public sign-up on the web app intentionally creates **Resident** accounts only. To prevent client-side privilege escalation, elevated roles (`manager`, `technician`, `committee`) are verified via **Firebase Authentication Custom Claims** (`request.auth.token.role`) and enforced by [`firestore.rules`](./firestore.rules).
+
+An estate administrator can provision authorized staff accounts from a trusted machine using [`scripts/provision-role.js`](./scripts/provision-role.js) and a service-account JSON stored **outside** the repository:
+
+```bash
+npm install --no-save firebase-admin
+GOOGLE_APPLICATION_CREDENTIALS=~/secrets/fixmyflat-service-account.json \
+  node scripts/provision-role.js \
+    --email manager@greenwoodpalms.org \
+    --password "<temporary-password>" \
+    --name "Vikram Singh" \
+    --role manager
+
+GOOGLE_APPLICATION_CREDENTIALS=~/secrets/fixmyflat-service-account.json \
+  node scripts/provision-role.js \
+    --email rahul.verma@greenwoodpalms.org \
+    --password "<temporary-password>" \
+    --name "Rahul Verma" \
+    --role technician \
+    --specialty Plumbing \
+    --techId TECH-1
+```
+
+### 5. Firebase Spark (Free) Plan Limitations
+- **No Cloud Photo Uploads:** Firebase Storage requires the paid Blaze plan, and storing Base64 image data in Firestore documents risks hitting document size limits and unnecessary read/write costs. Therefore, photo uploads are cleanly disabled with an inline user notice (`"Photo uploads are currently unavailable. Maintenance requests can still be submitted without an image."`), and maintenance requests work fully without attachments.

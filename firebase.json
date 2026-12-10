@@ -7,9 +7,11 @@
       "**/.*",
       "**/node_modules/**",
       "scripts/**",
+      "tests/**",
       "README.md",
       "js/firebase-config.example.js",
-      "*.docx"
+      "*.docx",
+      "package*.json"
     ]
   },
   "firestore": {

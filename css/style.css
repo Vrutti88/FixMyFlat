@@ -2592,3 +2592,45 @@ h1, h2, h3, h4 {
   border-color: var(--primary);
   color: var(--primary);
 }
+
+.sync-status-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  border: 1px solid var(--border-color);
+}
+
+.sync-status-pill.cloud {
+  background: #DCFCE7;
+  color: #166534;
+  border-color: #BBF7D0;
+}
+
+.sync-status-pill.cache,
+.sync-status-pill.fallback {
+  background: #FEF3C7;
+  color: #92400E;
+  border-color: #FDE68A;
+}
+
+.sync-status-pill.offline {
+  background: #FEE2E2;
+  color: #991B1B;
+  border-color: #FCA5A5;
+}
+
+.photo-upload-disabled {
+  background: var(--surface-subtle);
+  border-style: dashed;
+  border-color: var(--border-color);
+  cursor: not-allowed;
+  opacity: 0.92;
+}
+
+.photo-upload-disabled:hover {
+  border-color: var(--border-color);
+  background: var(--surface-subtle);
+}
