@@ -363,3 +363,12 @@ GOOGLE_APPLICATION_CREDENTIALS=~/secrets/fixmyflat-service-account.json \
 
 ### 5. Firebase Spark (Free) Plan Limitations
 - **No Cloud Photo Uploads:** Firebase Storage requires the paid Blaze plan, and storing Base64 image data in Firestore documents risks hitting document size limits and unnecessary read/write costs. Therefore, photo uploads are cleanly disabled with an inline user notice (`"Photo uploads are currently unavailable. Maintenance requests can still be submitted without an image."`), and maintenance requests work fully without attachments.
+
+### 6. Seeding Mock Data into Cloud Firestore (`scripts/seed-mock-data.js`)
+To populate Cloud Firestore (`users`, `technicians`, `requests`, `notifications`) with the realistic Greenwood Palms dataset from [`js/mock-data.js`](./js/mock-data.js) and provision matching Resident, Manager (`manager@greenwoodpalms.org`), Technician (`rahul.verma@greenwoodpalms.org`, etc.), and Committee accounts:
+
+```bash
+npm install --no-save firebase-admin
+GOOGLE_APPLICATION_CREDENTIALS=~/secrets/fixmyflat-service-account.json \
+  node scripts/seed-mock-data.js --seed-password "<temporary-password>"
+```
