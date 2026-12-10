@@ -43,7 +43,7 @@ const App = {
               testId: "confirm-logout-btn",
               onClick: () => {
                 FixMyFlatState.logout();
-                showToast("Signed out of demo session", "info");
+                showToast("Signed out successfully", "info");
                 return true;
               }
             }
@@ -54,7 +54,41 @@ const App = {
   },
 
   openRoleSwitcherModal() {
-    const cur = FixMyFlatState.currentUser ? FixMyFlatState.currentUser.roleKey : "resident";
+    const isCloud = Boolean(window.FirebaseBackend && window.FirebaseBackend.isCloudEnabled);
+    const activeUser = FixMyFlatState.currentUser;
+
+    if (isCloud) {
+      openModal({
+        title: "Account & Role",
+        contentHtml: `
+          <div class="role-switcher-modal">
+            <p class="text-sm text-secondary mb-3">
+              You are signed in via Firebase Authentication as
+              <strong>${escapeHtml(activeUser ? activeUser.name : "User")}</strong>
+              (<strong>${escapeHtml(activeUser ? activeUser.role : "")}</strong> · ${escapeHtml(activeUser ? activeUser.email || "" : "")}).
+            </p>
+            <p class="text-sm text-secondary">
+              To switch to a different role, sign out and log in with another Resident, Manager, Technician, or Committee account.
+            </p>
+          </div>
+        `,
+        buttons: [
+          { label: "Stay Signed In", className: "btn-secondary" },
+          {
+            label: "Sign Out & Switch Account",
+            className: "btn-primary",
+            onClick: () => {
+              FixMyFlatState.logout();
+              showToast("Signed out. Sign in with another account.", "info");
+              return true;
+            }
+          }
+        ]
+      });
+      return;
+    }
+
+    const cur = activeUser ? activeUser.roleKey : "resident";
 
     const roles = [
       {

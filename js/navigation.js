@@ -26,6 +26,16 @@ const AppNavigation = {
       if (event === "NOTIFICATION_ADDED" || event === "NOTIFICATIONS_READ") {
         this.updateNotificationBadges();
       }
+      if (event === "SYNC_UPDATED" && this.currentRoute !== "login") {
+        const activeTag = document.activeElement ? document.activeElement.tagName : "";
+        const isTyping = ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag);
+        const modalOpen = Boolean(document.querySelector(".modal-backdrop"));
+        if (!isTyping && !modalOpen) {
+          const appContent = document.getElementById("main-app-content");
+          this.updateNavigationUI();
+          this.renderCurrentView(appContent);
+        }
+      }
     });
 
     const user = FixMyFlatState.currentUser;
@@ -436,35 +446,37 @@ const AppNavigation = {
   },
 
   /**
-   * Professional Welcome, Demo Login & Role Selection Screen
+   * Full-Stack Authentication Screen (Sign In / Create Account with Firebase Auth + Firestore)
    */
   renderLoginScreen(container) {
+    const isCloud = Boolean(window.FirebaseBackend && window.FirebaseBackend.isCloudEnabled);
+
     const roles = [
       {
         key: "resident",
         title: "Resident",
-        person: "Vrutti Patil · Flat A-1204",
+        person: "Apartment Owner / Tenant",
         desc: "Submit maintenance requests, track repair status, and rate completed service.",
         icon: ICONS.home
       },
       {
         key: "manager",
         title: "Facility Manager",
-        person: "Vikram Singh · Estate Operations",
+        person: "Estate Operations",
         desc: "Review incoming requests, assign technicians, monitor SLAs, and close tickets.",
         icon: ICONS.building
       },
       {
         key: "technician",
         title: "Technician",
-        person: "Rahul Verma · Plumbing Specialist",
+        person: "Maintenance Staff",
         desc: "View assigned work orders, inspect flat details, and update repair progress.",
         icon: ICONS.wrench
       },
       {
         key: "committee",
         title: "Managing Committee",
-        person: "Priya Sharma · Board Oversight",
+        person: "Board Oversight",
         desc: "Audit monthly SLA performance, category volume, and resolution benchmarks.",
         icon: ICONS.shield
       }
@@ -489,7 +501,7 @@ const AppNavigation = {
             </div>
 
             <div class="login-hero-copy">
-              <span class="hero-kicker">Society Maintenance Platform</span>
+              <span class="hero-kicker">Full-Stack Society Platform</span>
               <h1 class="hero-heading">Streamlined apartment maintenance from request to resolution.</h1>
               <p class="hero-lead">
                 Centralized issue reporting, structured technician dispatching, and real-time SLA tracking across 3,600 apartments.
@@ -503,7 +515,7 @@ const AppNavigation = {
               </li>
               <li>
                 <span class="highlight-check">${ICONS.check}</span>
-                <span>Dedicated workspaces for Residents, Managers, and Technicians</span>
+                <span>Role-based workspaces synced via Firebase Cloud Firestore</span>
               </li>
               <li>
                 <span class="highlight-check">${ICONS.check}</span>
@@ -512,36 +524,135 @@ const AppNavigation = {
             </ul>
 
             <div class="login-hero-footer">
-              <span>Demo Environment · Client-Side LocalStorage Persistence</span>
+              <span>${isCloud ? "Connected · Firebase Auth & Cloud Firestore" : "Fallback Mode · Add Firebase API Key in js/firebase-config.js"}</span>
             </div>
           </div>
 
-          <!-- Right Login & Role Selection Card -->
+          <!-- Right Authentication Card -->
           <div class="login-card">
             <div class="login-card-header">
-              <h2 class="login-title">Sign in to Workspace</h2>
-              <p class="login-tagline">Select a demo role and verify your contact identifier to enter.</p>
+              <h2 class="login-title" id="auth-card-title">Sign in to Workspace</h2>
+              <p class="login-tagline" id="auth-card-tagline">Enter your registered email and password to access your estate dashboard.</p>
             </div>
 
-            <form id="login-demo-form" class="login-form" onsubmit="return false;" novalidate>
+            <div class="auth-backend-banner ${isCloud ? "cloud" : "fallback"}" data-testid="auth-backend-banner">
+              <span>${
+                isCloud
+                  ? "Firebase Cloud Connected — Auth & Firestore live sync active."
+                  : "Demo Fallback Mode — Add your Firebase credentials in js/firebase-config.js to connect Cloud Firestore."
+              }</span>
+            </div>
+
+            <div class="auth-mode-tabs" role="tablist" aria-label="Authentication Mode">
+              <button type="button" class="auth-tab-btn active" id="tab-signin" data-testid="tab-signin" role="tab" aria-selected="true">Sign In</button>
+              <button type="button" class="auth-tab-btn" id="tab-signup" data-testid="tab-signup" role="tab" aria-selected="false">Create Account</button>
+            </div>
+
+            <div id="auth-server-error" data-testid="auth-server-error" class="auth-error-alert hidden" role="alert"></div>
+
+            <!-- SIGN IN FORM -->
+            <form id="login-auth-form" class="login-form" onsubmit="return false;" novalidate>
               <div class="form-group">
-                <label for="login-contact" class="form-label">Demo Email or Mobile Number <span class="text-danger" aria-hidden="true">*</span></label>
+                <label for="login-email" class="form-label">Email Address <span class="text-danger" aria-hidden="true">*</span></label>
                 <input
-                  type="text"
-                  id="login-contact"
-                  data-testid="login-contact-input"
+                  type="email"
+                  id="login-email"
+                  data-testid="login-email-input"
                   class="form-input"
-                  value="${ROLE_DEMO_CONTACTS.resident}"
-                  placeholder="e.g., vrutti.patil@greenwoodpalms.org or +91 98201 14204"
-                  aria-describedby="login-contact-error"
+                  placeholder="name@greenwoodpalms.org"
+                  autocomplete="email"
                   required
                 />
-                <div id="login-contact-error" data-testid="login-contact-error" class="form-error-msg hidden" role="alert"></div>
+                <div id="login-email-error" class="form-error-msg hidden" role="alert"></div>
               </div>
 
               <div class="form-group">
-                <label class="form-label" id="role-group-label">Select Demo Role <span class="text-danger" aria-hidden="true">*</span></label>
-                <div class="login-role-selector" role="radiogroup" aria-labelledby="role-group-label">
+                <label for="login-password" class="form-label">Password <span class="text-danger" aria-hidden="true">*</span></label>
+                <div class="password-input-wrap">
+                  <input
+                    type="password"
+                    id="login-password"
+                    data-testid="login-password-input"
+                    class="form-input"
+                    placeholder="Enter your password"
+                    autocomplete="current-password"
+                    required
+                  />
+                  <button type="button" class="btn-toggle-password" data-target="login-password">Show</button>
+                </div>
+                <div id="login-password-error" class="form-error-msg hidden" role="alert"></div>
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-block btn-lg" id="btn-login-submit" data-testid="login-submit-btn">
+                Sign In to Dashboard
+              </button>
+
+              ${
+                !isCloud
+                  ? `
+                <div class="demo-quick-fill">
+                  <div class="demo-quick-fill-title">Fallback Starter Accounts (Password: <code>demo1234</code>):</div>
+                  <div class="demo-quick-fill-grid">
+                    <button type="button" class="btn-demo-account" data-demo-email="vrutti.patil@greenwoodpalms.org">Resident (Vrutti)</button>
+                    <button type="button" class="btn-demo-account" data-demo-email="manager@greenwoodpalms.org">Manager (Vikram)</button>
+                    <button type="button" class="btn-demo-account" data-demo-email="rahul.verma@greenwoodpalms.org">Technician (Rahul)</button>
+                    <button type="button" class="btn-demo-account" data-demo-email="secretary@greenwoodpalms.org">Committee (Priya)</button>
+                  </div>
+                </div>
+              `
+                  : ""
+              }
+            </form>
+
+            <!-- SIGN UP FORM -->
+            <form id="signup-auth-form" class="login-form hidden" onsubmit="return false;" novalidate>
+              <div class="form-group">
+                <label for="signup-name" class="form-label">Full Name <span class="text-danger" aria-hidden="true">*</span></label>
+                <input
+                  type="text"
+                  id="signup-name"
+                  data-testid="signup-name-input"
+                  class="form-input"
+                  placeholder="e.g., Vrutti Patil"
+                  required
+                />
+                <div id="signup-name-error" class="form-error-msg hidden" role="alert"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="signup-email" class="form-label">Email Address <span class="text-danger" aria-hidden="true">*</span></label>
+                <input
+                  type="email"
+                  id="signup-email"
+                  data-testid="signup-email-input"
+                  class="form-input"
+                  placeholder="name@example.com"
+                  autocomplete="email"
+                  required
+                />
+                <div id="signup-email-error" class="form-error-msg hidden" role="alert"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="signup-password" class="form-label">Password (min 6 characters) <span class="text-danger" aria-hidden="true">*</span></label>
+                <div class="password-input-wrap">
+                  <input
+                    type="password"
+                    id="signup-password"
+                    data-testid="signup-password-input"
+                    class="form-input"
+                    placeholder="Create a password"
+                    autocomplete="new-password"
+                    required
+                  />
+                  <button type="button" class="btn-toggle-password" data-target="signup-password">Show</button>
+                </div>
+                <div id="signup-password-error" class="form-error-msg hidden" role="alert"></div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" id="signup-role-label">Account Role <span class="text-danger" aria-hidden="true">*</span></label>
+                <div class="login-role-selector" role="radiogroup" aria-labelledby="signup-role-label">
                   ${roles
                     .map(
                       (r, idx) => `
@@ -553,7 +664,7 @@ const AppNavigation = {
                     >
                       <input
                         type="radio"
-                        name="demo_role"
+                        name="signup_role"
                         id="radio-role-${r.key}"
                         data-testid="role-radio-${r.key}"
                         value="${r.key}"
@@ -573,134 +684,232 @@ const AppNavigation = {
                     )
                     .join("")}
                 </div>
-                <div id="login-role-error" data-testid="login-role-error" class="form-error-msg hidden" role="alert"></div>
               </div>
 
-              <button type="submit" class="btn btn-primary btn-block btn-lg" id="btn-login-submit" data-testid="login-submit-btn">
-                Continue to Dashboard
-              </button>
+              <div id="signup-resident-fields" class="signup-extra-row form-group">
+                <div>
+                  <label for="signup-flat" class="form-label">Apartment / Flat</label>
+                  <input type="text" id="signup-flat" class="form-input" value="A-1204" placeholder="e.g., A-1204" />
+                </div>
+                <div>
+                  <label for="signup-tower" class="form-label">Tower / Block</label>
+                  <input type="text" id="signup-tower" class="form-input" value="Tower A" placeholder="e.g., Tower A" />
+                </div>
+              </div>
 
-              <p class="login-footer-notice">
-                Demo mode — select any role to explore the application without external credentials.
-              </p>
+              <div id="signup-tech-fields" class="form-group hidden">
+                <label for="signup-specialty" class="form-label">Maintenance Specialty</label>
+                <select id="signup-specialty" class="form-input">
+                  <option value="Plumbing">Plumbing</option>
+                  <option value="Electrical">Electrical</option>
+                  <option value="Lifts">Lifts</option>
+                  <option value="Housekeeping">Housekeeping</option>
+                  <option value="Carpentry">Carpentry</option>
+                </select>
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-block btn-lg" id="btn-signup-submit" data-testid="signup-submit-btn">
+                Create Account &amp; Enter
+              </button>
             </form>
           </div>
         </div>
       </div>
     `;
 
-    const contactInput = container.querySelector("#login-contact");
-    const contactError = container.querySelector("#login-contact-error");
-    const roleError = container.querySelector("#login-role-error");
-    const roleOptions = container.querySelectorAll(".role-pill-option");
-    const formEl = container.querySelector("#login-demo-form");
+    const tabSignIn = container.querySelector("#tab-signin");
+    const tabSignUp = container.querySelector("#tab-signup");
+    const signInForm = container.querySelector("#login-auth-form");
+    const signUpForm = container.querySelector("#signup-auth-form");
+    const cardTitle = container.querySelector("#auth-card-title");
+    const cardTagline = container.querySelector("#auth-card-tagline");
+    const serverError = container.querySelector("#auth-server-error");
 
-    const clearErrors = () => {
-      if (contactInput) {
-        contactInput.classList.remove("is-invalid");
-        contactInput.removeAttribute("aria-invalid");
+    const showServerError = (msg) => {
+      if (!serverError) return;
+      if (msg) {
+        serverError.textContent = msg;
+        serverError.classList.remove("hidden");
+      } else {
+        serverError.textContent = "";
+        serverError.classList.add("hidden");
       }
-      if (contactError) contactError.classList.add("hidden");
-      if (roleError) roleError.classList.add("hidden");
     };
 
-    const syncSelectedRoleUI = (selectedKey) => {
-      roleOptions.forEach((opt) => {
-        const key = opt.getAttribute("data-role");
-        const isMatch = key === selectedKey;
-        opt.classList.toggle("selected", isMatch);
-        const rad = opt.querySelector("input[name='demo_role']");
-        if (rad) rad.checked = isMatch;
-      });
-      if (roleError) roleError.classList.add("hidden");
+    const switchAuthMode = (mode) => {
+      showServerError("");
+      const isSignIn = mode === "signin";
+      tabSignIn.classList.toggle("active", isSignIn);
+      tabSignUp.classList.toggle("active", !isSignIn);
+      tabSignIn.setAttribute("aria-selected", String(isSignIn));
+      tabSignUp.setAttribute("aria-selected", String(!isSignIn));
+      signInForm.classList.toggle("hidden", !isSignIn);
+      signUpForm.classList.toggle("hidden", isSignIn);
+      cardTitle.textContent = isSignIn ? "Sign in to Workspace" : "Create FixMyFlat Account";
+      cardTagline.textContent = isSignIn
+        ? "Enter your registered email and password to access your estate dashboard."
+        : "Register with your role to save requests and updates in Cloud Firestore.";
+    };
 
-      // Update demo email if field is empty or still holds a default demo email
-      if (contactInput) {
-        const currentVal = contactInput.value.trim();
-        const defaultValues = Object.values(ROLE_DEMO_CONTACTS);
-        if (!currentVal || defaultValues.includes(currentVal)) {
-          if (ROLE_DEMO_CONTACTS[selectedKey]) {
-            contactInput.value = ROLE_DEMO_CONTACTS[selectedKey];
-            contactInput.classList.remove("is-invalid");
-            contactInput.removeAttribute("aria-invalid");
-            if (contactError) contactError.classList.add("hidden");
-          }
-        }
-      }
+    tabSignIn.addEventListener("click", () => switchAuthMode("signin"));
+    tabSignUp.addEventListener("click", () => switchAuthMode("signup"));
+
+    container.querySelectorAll(".btn-toggle-password").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const input = container.querySelector(`#${btn.getAttribute("data-target")}`);
+        if (!input) return;
+        const showing = input.type === "text";
+        input.type = showing ? "password" : "text";
+        btn.textContent = showing ? "Show" : "Hide";
+      });
+    });
+
+    container.querySelectorAll(".btn-demo-account").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const emailEl = container.querySelector("#login-email");
+        const passEl = container.querySelector("#login-password");
+        if (emailEl) emailEl.value = btn.getAttribute("data-demo-email") || "";
+        if (passEl) passEl.value = "demo1234";
+        showServerError("");
+      });
+    });
+
+    const roleOptions = container.querySelectorAll("#signup-auth-form .role-pill-option");
+    const residentFields = container.querySelector("#signup-resident-fields");
+    const techFields = container.querySelector("#signup-tech-fields");
+
+    const syncRoleSelection = (roleKey) => {
+      roleOptions.forEach((opt) => {
+        const match = opt.getAttribute("data-role") === roleKey;
+        opt.classList.toggle("selected", match);
+        const radio = opt.querySelector("input[name='signup_role']");
+        if (radio) radio.checked = match;
+      });
+      if (residentFields) residentFields.classList.toggle("hidden", roleKey !== "resident");
+      if (techFields) techFields.classList.toggle("hidden", roleKey !== "technician");
     };
 
     roleOptions.forEach((opt) => {
-      const radio = opt.querySelector("input[name='demo_role']");
-      opt.addEventListener("click", () => {
-        const key = opt.getAttribute("data-role");
-        syncSelectedRoleUI(key);
-      });
-      if (radio) {
-        radio.addEventListener("change", () => {
-          if (radio.checked) {
-            syncSelectedRoleUI(radio.value);
-          }
-        });
-      }
+      opt.addEventListener("click", () => syncRoleSelection(opt.getAttribute("data-role")));
     });
 
-    if (contactInput) {
-      contactInput.addEventListener("input", () => {
-        contactInput.classList.remove("is-invalid");
-        contactInput.removeAttribute("aria-invalid");
-        if (contactError) contactError.classList.add("hidden");
-      });
-    }
-
-    const handleLoginSubmit = () => {
-      clearErrors();
-      let isValid = true;
-
-      const contactVal = contactInput ? contactInput.value.trim() : "";
-      const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactVal);
-      const digitsOnly = contactVal.replace(/\D/g, "");
-      const isPhone = digitsOnly.length >= 7 && /^[+\d\s()-]+$/.test(contactVal);
-
-      if (!contactVal || (!isEmail && !isPhone)) {
-        if (contactInput) {
-          contactInput.classList.add("is-invalid");
-          contactInput.setAttribute("aria-invalid", "true");
-          contactInput.focus();
-        }
-        if (contactError) {
-          contactError.textContent = "Please enter a valid email address or mobile number (at least 7 digits).";
-          contactError.classList.remove("hidden");
-        }
-        isValid = false;
+    const setFieldError = (inputEl, errorEl, message) => {
+      if (inputEl) {
+        inputEl.classList.toggle("is-invalid", Boolean(message));
+        if (message) inputEl.setAttribute("aria-invalid", "true");
+        else inputEl.removeAttribute("aria-invalid");
       }
-
-      const selectedRadio = container.querySelector("input[name='demo_role']:checked");
-      const roleKey = selectedRadio ? selectedRadio.value : "";
-
-      if (!FixMyFlatState.isSupportedRole(roleKey)) {
-        if (roleError) {
-          roleError.textContent = "Invalid or unsupported role selected. Please choose Resident, Manager, Technician, or Committee.";
-          roleError.classList.remove("hidden");
-        }
-        isValid = false;
-      }
-
-      if (!isValid) return;
-
-      const loggedIn = FixMyFlatState.setCurrentUser(roleKey, contactVal);
-      if (loggedIn) {
-        showToast(`Signed in as ${FixMyFlatState.currentUser.name} (${FixMyFlatState.currentUser.role})`, "success");
-      } else if (roleError) {
-        roleError.textContent = "Unable to access selected role. Please choose a valid role.";
-        roleError.classList.remove("hidden");
+      if (errorEl) {
+        errorEl.textContent = message || "";
+        errorEl.classList.toggle("hidden", !message);
       }
     };
 
-    if (formEl) {
-      formEl.addEventListener("submit", (e) => {
-        e.preventDefault();
-        handleLoginSubmit();
-      });
-    }
+    signInForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showServerError("");
+
+      const emailEl = container.querySelector("#login-email");
+      const passEl = container.querySelector("#login-password");
+      const emailErr = container.querySelector("#login-email-error");
+      const passErr = container.querySelector("#login-password-error");
+      const submitBtn = container.querySelector("#btn-login-submit");
+
+      const email = emailEl ? emailEl.value.trim() : "";
+      const password = passEl ? passEl.value : "";
+
+      let valid = true;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setFieldError(emailEl, emailErr, "Please enter a valid email address.");
+        valid = false;
+      } else {
+        setFieldError(emailEl, emailErr, "");
+      }
+
+      if (!password) {
+        setFieldError(passEl, passErr, "Please enter your password.");
+        valid = false;
+      } else {
+        setFieldError(passEl, passErr, "");
+      }
+
+      if (!valid) return;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Signing in...";
+      try {
+        const user = await FixMyFlatState.signInWithEmail(email, password);
+        showToast(`Signed in as ${user.name} (${user.role})`, "success");
+      } catch (err) {
+        showServerError(err.message || "Unable to sign in.");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign In to Dashboard";
+      }
+    });
+
+    signUpForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showServerError("");
+
+      const nameEl = container.querySelector("#signup-name");
+      const emailEl = container.querySelector("#signup-email");
+      const passEl = container.querySelector("#signup-password");
+      const nameErr = container.querySelector("#signup-name-error");
+      const emailErr = container.querySelector("#signup-email-error");
+      const passErr = container.querySelector("#signup-password-error");
+      const submitBtn = container.querySelector("#btn-signup-submit");
+
+      const name = nameEl ? nameEl.value.trim() : "";
+      const email = emailEl ? emailEl.value.trim() : "";
+      const password = passEl ? passEl.value : "";
+      const selectedRole = container.querySelector("input[name='signup_role']:checked");
+      const roleKey = selectedRole ? selectedRole.value : "resident";
+      const flat = (container.querySelector("#signup-flat")?.value || "A-1204").trim();
+      const tower = (container.querySelector("#signup-tower")?.value || "Tower A").trim();
+      const specialty = (container.querySelector("#signup-specialty")?.value || "Plumbing").trim();
+
+      let valid = true;
+      if (name.length < 2) {
+        setFieldError(nameEl, nameErr, "Please enter your full name.");
+        valid = false;
+      } else {
+        setFieldError(nameEl, nameErr, "");
+      }
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setFieldError(emailEl, emailErr, "Please enter a valid email address.");
+        valid = false;
+      } else {
+        setFieldError(emailEl, emailErr, "");
+      }
+
+      if (password.length < 6) {
+        setFieldError(passEl, passErr, "Password must be at least 6 characters.");
+        valid = false;
+      } else {
+        setFieldError(passEl, passErr, "");
+      }
+
+      if (!valid) return;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Creating account...";
+      try {
+        const user = await FixMyFlatState.signUpWithEmail({
+          name,
+          email,
+          password,
+          roleKey,
+          flat,
+          tower,
+          specialty
+        });
+        showToast(`Welcome ${user.name}! Account created as ${user.role}.`, "success");
+      } catch (err) {
+        showServerError(err.message || "Unable to create account.");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Create Account & Enter";
+      }
+    });
   }
 };

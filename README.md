@@ -305,3 +305,36 @@ The project package includes 8 exhaustive academic specification documents:
 * **Subject:** Software Engineering & Project Management (SEPM)
 * **Author:** Vrutti Patil
 * **Institution:** Greenwood Palms Academic Project Submission
+
+---
+
+## 🔥 Firebase Full-Stack Setup (Auth + Cloud Firestore)
+
+FixMyFlat connects to **Firebase Authentication (Email/Password)** and **Cloud Firestore** (`requests`, `technicians`, `notifications`, `users` collections) directly from HTML/CSS/Vanilla JS.
+
+> **Security Note:** `js/firebase-config.js` and `.env` are gitignored so Firebase credentials are never committed to GitHub.
+
+### 1. Local Development Setup
+Copy the template file and paste your Firebase Web App config from **Firebase Console -> Project Settings -> Your apps**:
+
+```bash
+cp js/firebase-config.example.js js/firebase-config.js
+```
+
+### 2. Vercel Deployment Setup (Connected to GitHub)
+In **Vercel Dashboard -> Project Settings -> Environment Variables**, add:
+- `FIREBASE_API_KEY`
+- `FIREBASE_AUTH_DOMAIN`
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_STORAGE_BUCKET`
+- `FIREBASE_MESSAGING_SENDER_ID`
+- `FIREBASE_APP_ID`
+- `FIREBASE_MEASUREMENT_ID`
+
+During deployment, [`vercel.json`](./vercel.json) runs [`scripts/generate-firebase-config.js`](./scripts/generate-firebase-config.js) to generate `js/firebase-config.js` from those environment variables at build time (or uses safe fallback placeholders if they are not configured yet).
+
+### 3. Enable Authentication & Cloud Firestore in Firebase Console
+1. Go to **Build -> Authentication -> Sign-in method** and enable **Email/Password**.
+2. Go to **Build -> Firestore Database -> Create database** (Production or Test mode).
+3. Under **Firestore Rules**, paste the rules from [`firestore.rules`](./firestore.rules) and click **Publish**.
+4. Ensure your Vercel domain (`fixmyflat-software.vercel.app`) is added under **Authentication -> Settings -> Authorized domains**.

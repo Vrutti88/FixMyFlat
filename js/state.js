@@ -148,6 +148,68 @@ class StateManager {
         // Ignore storage errors
       }
     }
+
+    this.initCloudSync();
+  }
+
+  initCloudSync() {
+    if (typeof window === "undefined" || !window.FirebaseBackend || window.FirebaseBackend.initialized) {
+      return;
+    }
+
+    window.FirebaseBackend.init({
+      onAuthProfile: (profile) => {
+        if (profile && this.isSupportedRole(profile.roleKey)) {
+          const hadUser = Boolean(this.currentUser && this.currentUser.uid === profile.uid);
+          this.currentUser = profile;
+          this.saveUser();
+          if (!hadUser) {
+            this.notify("USER_CHANGED", this.currentUser);
+          } else {
+            this.notify("SYNC_UPDATED", null);
+          }
+        }
+      },
+      onAuthCleared: () => {
+        if (this.currentUser) {
+          this.currentUser = null;
+          this.saveUser();
+          this.notify("USER_LOGGED_OUT", null);
+        }
+      },
+      onRequests: (cloudRequests) => {
+        if (!Array.isArray(cloudRequests)) return;
+        this.requests = cloudRequests;
+        this.saveRequests();
+        this.syncTechnicianWorkloads();
+        this.notify("SYNC_UPDATED", { entity: "requests" });
+      },
+      onTechnicians: (cloudTechs) => {
+        if (!Array.isArray(cloudTechs)) return;
+        this.technicians = cloudTechs;
+        this.syncTechnicianWorkloadsLocalOnly();
+        this.notify("SYNC_UPDATED", { entity: "technicians" });
+      },
+      onNotifications: (cloudNotifs) => {
+        if (!Array.isArray(cloudNotifs)) return;
+        this.notifications = cloudNotifs;
+        this.saveNotifications();
+        this.notify("NOTIFICATION_ADDED", null);
+        this.notify("SYNC_UPDATED", { entity: "notifications" });
+      }
+    });
+  }
+
+  syncTechnicianWorkloadsLocalOnly() {
+    if (!Array.isArray(this.technicians)) return;
+    const activeStatuses = ["Assigned", "Accepted", "In Progress", "Escalated"];
+    this.technicians.forEach(tech => {
+      const assignedActive = this.requests.filter(
+        r => (r.technicianId === tech.id || r.technicianName === tech.name) && activeStatuses.includes(r.status)
+      ).length;
+      tech.activeTasks = assignedActive;
+    });
+    this.saveTechnicians();
   }
 
   syncTechnicianWorkloads() {
@@ -160,6 +222,9 @@ class StateManager {
       tech.activeTasks = assignedActive;
     });
     this.saveTechnicians();
+    if (window.FirebaseBackend && window.FirebaseBackend.isCloudEnabled) {
+      this.technicians.forEach(t => window.FirebaseBackend.upsertTechnician(t));
+    }
   }
 
   saveRequests() {
@@ -220,7 +285,51 @@ class StateManager {
     return true;
   }
 
+  async signInWithEmail(email, password) {
+    if (!window.FirebaseBackend) {
+      throw new Error("Authentication service is not initialized.");
+    }
+    const profile = await window.FirebaseBackend.signInWithEmail(email, password);
+    if (!profile || !this.isSupportedRole(profile.roleKey)) {
+      throw new Error("Account role is missing or unsupported.");
+    }
+    this.currentUser = profile;
+    this.saveUser();
+    this.notify("USER_CHANGED", this.currentUser);
+    return this.currentUser;
+  }
+
+  async signUpWithEmail(payload) {
+    if (!window.FirebaseBackend) {
+      throw new Error("Authentication service is not initialized.");
+    }
+    const profile = await window.FirebaseBackend.signUpWithEmail(payload);
+    if (!profile || !this.isSupportedRole(profile.roleKey)) {
+      throw new Error("Unable to create account with selected role.");
+    }
+    if (profile.roleKey === "technician" && !this.technicians.some(t => t.id === profile.id)) {
+      this.technicians.push({
+        id: profile.id,
+        name: profile.name,
+        specialty: profile.specialty || "General Maintenance",
+        phone: profile.phone || "+91 98201 14204",
+        activeTasks: 0,
+        completedTasks: 0,
+        rating: 5.0,
+        status: "Available"
+      });
+      this.saveTechnicians();
+    }
+    this.currentUser = profile;
+    this.saveUser();
+    this.notify("USER_CHANGED", this.currentUser);
+    return this.currentUser;
+  }
+
   logout() {
+    if (window.FirebaseBackend) {
+      window.FirebaseBackend.signOut().catch(err => console.warn("Sign out error:", err));
+    }
     this.currentUser = null;
     this.saveUser();
     this.notify("USER_LOGGED_OUT", null);
@@ -318,6 +427,9 @@ class StateManager {
 
     this.requests.unshift(newRequest);
     this.saveRequests();
+    if (window.FirebaseBackend) {
+      window.FirebaseBackend.upsertRequest(newRequest);
+    }
 
     this.addNotification({
       title: "Request Created",
@@ -471,6 +583,9 @@ class StateManager {
 
     this.saveRequests();
     this.syncTechnicianWorkloads();
+    if (window.FirebaseBackend) {
+      window.FirebaseBackend.upsertRequest(req);
+    }
     this.notify("REQUEST_UPDATED", { request: req, oldStatus, newStatus });
     return req;
   }
@@ -497,6 +612,9 @@ class StateManager {
       });
     }
     this.saveRequests();
+    if (window.FirebaseBackend) {
+      window.FirebaseBackend.upsertRequest(req);
+    }
     this.notify("REQUEST_UPDATED", { request: req });
     return true;
   }
@@ -513,12 +631,16 @@ class StateManager {
       title: notifData.title,
       message: notifData.message,
       time: "Just now",
+      createdTimestamp: Date.now(),
       read: false,
       requestId: notifData.requestId || null,
       type: notifData.type || "info"
     };
     this.notifications.unshift(newNotif);
     this.saveNotifications();
+    if (window.FirebaseBackend) {
+      window.FirebaseBackend.addNotification(newNotif);
+    }
     this.notify("NOTIFICATION_ADDED", newNotif);
     return newNotif;
   }
@@ -526,6 +648,9 @@ class StateManager {
   markAllNotificationsRead() {
     this.notifications.forEach(n => (n.read = true));
     this.saveNotifications();
+    if (window.FirebaseBackend) {
+      window.FirebaseBackend.markAllNotificationsRead(this.notifications);
+    }
     this.notify("NOTIFICATIONS_READ", null);
   }
 
