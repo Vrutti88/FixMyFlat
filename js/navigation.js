@@ -30,7 +30,10 @@ const AppNavigation = {
         const activeTag = document.activeElement ? document.activeElement.tagName : "";
         const isTyping = ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag);
         const modalOpen = Boolean(document.querySelector(".modal-backdrop"));
-        if (!isTyping && !modalOpen) {
+        const inRaiseFlow =
+          this.currentRoute === "resident-raise" ||
+          Boolean(document.querySelector("[data-testid='request-success-card'], [data-testid='maintenance-request-form']"));
+        if (!isTyping && !modalOpen && !inRaiseFlow) {
           const appContent = document.getElementById("main-app-content");
           this.updateNavigationUI();
           this.renderCurrentView(appContent);
