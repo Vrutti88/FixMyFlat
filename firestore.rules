@@ -6,16 +6,22 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function hasRole(expectedRole) {
+      return isSignedIn()
+        && ('role' in request.auth.token)
+        && request.auth.token.role == expectedRole;
+    }
+
     function isManager() {
-      return isSignedIn() && request.auth.token.role == 'manager';
+      return hasRole('manager');
     }
 
     function isCommittee() {
-      return isSignedIn() && request.auth.token.role == 'committee';
+      return hasRole('committee');
     }
 
     function isTechnician() {
-      return isSignedIn() && request.auth.token.role == 'technician';
+      return hasRole('technician');
     }
 
     function isResident() {
