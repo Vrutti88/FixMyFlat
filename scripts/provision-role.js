@@ -67,21 +67,23 @@ async function main() {
     process.exit(1);
   }
 
-  let admin;
+  let initializeApp, cert, getAuth, getFirestore;
   try {
-    admin = require("firebase-admin");
+    ({ initializeApp, cert } = require("firebase-admin/app"));
+    ({ getAuth } = require("firebase-admin/auth"));
+    ({ getFirestore } = require("firebase-admin/firestore"));
   } catch (err) {
     console.error("firebase-admin is not installed. Run: npm install --no-save firebase-admin");
     process.exit(1);
   }
 
   const serviceAccount = JSON.parse(fs.readFileSync(credPath, "utf8"));
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
+  const app = initializeApp({
+    credential: cert(serviceAccount)
   });
 
-  const auth = admin.auth();
-  const db = admin.firestore();
+  const auth = getAuth(app);
+  const db = getFirestore(app);
 
   let userRecord;
   try {
