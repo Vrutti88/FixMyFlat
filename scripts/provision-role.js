@@ -86,7 +86,11 @@ async function main() {
   let userRecord;
   try {
     userRecord = await auth.getUserByEmail(email);
-    await auth.updateUser(userRecord.uid, { displayName: name });
+    const updates = { displayName: name };
+    if (password && password.length >= 6) {
+      updates.password = password;
+    }
+    await auth.updateUser(userRecord.uid, updates);
     console.log(`Found existing Firebase Auth user: ${userRecord.uid}`);
   } catch (err) {
     if (err.code === "auth/user-not-found") {

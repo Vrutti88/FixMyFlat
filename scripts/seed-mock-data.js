@@ -51,7 +51,11 @@ async function ensureUserWithRole(auth, db, seedPassword, spec) {
   let userRecord;
   try {
     userRecord = await auth.getUserByEmail(email);
-    await auth.updateUser(userRecord.uid, { displayName: spec.name });
+    const updates = { displayName: spec.name };
+    if (seedPassword && seedPassword.length >= 6) {
+      updates.password = seedPassword;
+    }
+    await auth.updateUser(userRecord.uid, updates);
   } catch (err) {
     if (err.code === "auth/user-not-found") {
       if (!seedPassword || seedPassword.length < 6) {
