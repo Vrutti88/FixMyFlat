@@ -13,7 +13,10 @@
  *   3. Run with GOOGLE_APPLICATION_CREDENTIALS and --seed-password (or FMF_SEED_PASSWORD):
  *
  *      GOOGLE_APPLICATION_CREDENTIALS=~/fixmyflat-admin.json \
- *        node scripts/seed-mock-data.js --seed-password "<STRONG_DEMO_PASSWORD>"
+ *        node scripts/seed-mock-data.js --seed-password "<DEFAULT_PASSWORD>"
+ *
+ *   Optional per-role password overrides:
+ *      --resident-password "..." --manager-password "..." --tech-password "..." --committee-password "..."
  */
 
 const fs = require("fs");
@@ -105,7 +108,13 @@ async function ensureUserWithRole(auth, db, seedPassword, spec) {
 
 async function main() {
   const args = parseArgs(process.argv);
-  const seedPassword = (args["seed-password"] || process.env.FMF_SEED_PASSWORD || "").trim();
+  const defaultPassword = (args["seed-password"] || process.env.FMF_SEED_PASSWORD || "").trim();
+  const rolePasswords = {
+    resident: (args["resident-password"] || process.env.FMF_RESIDENT_PASSWORD || defaultPassword).trim(),
+    manager: (args["manager-password"] || process.env.FMF_MANAGER_PASSWORD || defaultPassword).trim(),
+    technician: (args["tech-password"] || process.env.FMF_TECH_PASSWORD || defaultPassword).trim(),
+    committee: (args["committee-password"] || process.env.FMF_COMMITTEE_PASSWORD || defaultPassword).trim()
+  };
   const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
 
   if (!credPath || !fs.existsSync(credPath)) {
@@ -135,7 +144,7 @@ async function main() {
   console.log("1/5 Provisioning Resident, Manager, Technician, and Committee accounts...");
   const residentByName = {};
   for (const res of mock.residents) {
-    const profile = await ensureUserWithRole(auth, db, seedPassword, {
+    const profile = await ensureUserWithRole(auth, db, rolePasswords.resident, {
       email: res.email,
       name: res.name,
       role: "Resident",
@@ -152,7 +161,7 @@ async function main() {
 
   const primaryResidentUid = residentByName["Vrutti Patil"] || Object.values(residentByName)[0];
 
-  const managerProfile = await ensureUserWithRole(auth, db, seedPassword, {
+  const managerProfile = await ensureUserWithRole(auth, db, rolePasswords.manager, {
     email: "manager@greenwoodpalms.org",
     name: "Vikram Singh",
     role: "Facility Manager",
@@ -161,7 +170,7 @@ async function main() {
     department: "Estate Operations"
   });
 
-  await ensureUserWithRole(auth, db, seedPassword, {
+  await ensureUserWithRole(auth, db, rolePasswords.committee, {
     email: "secretary@greenwoodpalms.org",
     name: "Meera Nair",
     role: "Managing Committee",
@@ -182,7 +191,7 @@ async function main() {
   const techUidById = {};
   for (const tech of mock.technicians) {
     const email = techEmailMap[tech.id] || `${tech.id.toLowerCase()}@greenwoodpalms.org`;
-    const techProfile = await ensureUserWithRole(auth, db, seedPassword, {
+    const techProfile = await ensureUserWithRole(auth, db, rolePasswords.technician, {
       docId: tech.id,
       email,
       name: tech.name,
